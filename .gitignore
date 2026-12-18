@@ -1,0 +1,33 @@
+# Local data, client binaries and credentials
+/data/
+/personalData/
+*.sqlite
+*.sqlite-*
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies and build output
+node_modules/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+/frpc-go
+/frpc
+
+# Logs and temporary files
+*.log
+/tmp/
+/.tmp*/
+
+# IDE and OS files
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

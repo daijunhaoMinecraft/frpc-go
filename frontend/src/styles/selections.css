@@ -1,0 +1,288 @@
+/* 优选结果页：左侧历史时间列表 + 右侧详情卡片，窄屏上下堆叠 */
+.selections-layout {
+  display: grid;
+  grid-template-columns: clamp(220px, 22vw, 300px) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+/* 左侧：优选历史列表，独立滚动 */
+.selections-history {
+  position: sticky;
+  top: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: calc(100dvh - 140px);
+  padding: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 12px;
+}
+
+.selections-history-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 6px;
+  border-bottom: 1px solid var(--colorNeutralStroke3);
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+}
+
+.selections-history-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.selections-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--colorNeutralForeground1);
+  font-family: inherit;
+  font-size: var(--fontSizeBase200);
+  text-align: start;
+  cursor: pointer;
+}
+
+.selections-history-item:hover {
+  background: var(--colorNeutralBackground1Hover);
+}
+
+.selections-history-item.is-active,
+.selections-history-item.is-active:hover {
+  background: var(--colorNeutralBackground1Selected);
+  box-shadow: inset 3px 0 0 var(--colorBrandStroke1);
+}
+
+.selections-history-item:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.selections-history-time {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.selections-history-tunnel {
+  overflow: hidden;
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selections-history-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.selections-history-chosen {
+  overflow: hidden;
+  color: var(--colorNeutralForeground2);
+  font-size: var(--fontSizeBase200);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selections-detail-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* 候选节点延迟表：卡片内滚动，表头吸顶 */
+.selections-table-wrap {
+  max-height: min(58dvh, 640px);
+  margin-top: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 8px;
+}
+
+.selections-table-wrap:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.selections-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: var(--fontSizeBase200);
+}
+
+.selections-table caption {
+  padding: 8px 12px;
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase100);
+  text-align: start;
+}
+
+.selections-table th,
+.selections-table td {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--colorNeutralStroke2);
+  text-align: start;
+  vertical-align: top;
+}
+
+.selections-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--colorNeutralBackground2);
+  color: var(--colorNeutralForeground2);
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+}
+
+/* 可排序表头：整格按钮，点击切换升序 / 降序 */
+.selections-table th.selections-th-sort {
+  padding: 0;
+}
+
+.selections-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--fontWeightSemibold);
+  white-space: nowrap;
+  text-align: inherit;
+  cursor: pointer;
+}
+
+.selections-sort:hover {
+  background: var(--colorNeutralBackground2Hover);
+  color: var(--colorNeutralForeground1);
+}
+
+.selections-sort:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.selections-sort.is-active {
+  color: var(--colorBrandForeground1);
+}
+
+.selections-table th.selections-num .selections-sort {
+  justify-content: flex-end;
+}
+
+.selections-sort-icon {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--colorNeutralForeground3);
+}
+
+.selections-sort.is-active .selections-sort-icon {
+  color: var(--colorBrandForeground1);
+}
+
+.selections-table tbody tr:last-child th,
+.selections-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.selections-table tbody tr:hover {
+  background: var(--colorNeutralBackground1Hover);
+}
+
+.selections-table .selections-num {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.selections-table .selections-probe-node {
+  min-width: 120px;
+  font-weight: var(--fontWeightSemibold);
+  overflow-wrap: anywhere;
+}
+
+.selections-probe-node-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.selections-probe-chosen-icon {
+  flex: 0 0 auto;
+  color: var(--colorBrandForeground1);
+  font-size: 16px;
+}
+
+.selections-table .selections-mono {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: var(--fontSizeBase100);
+  overflow-wrap: anywhere;
+}
+
+/* 结果说明列：徽章文案保持单行，「最终使用」不会被压断成两行 */
+.selections-table .selections-outcome {
+  min-width: 112px;
+}
+
+.selections-table .selections-outcome > * {
+  white-space: nowrap;
+}
+
+.selections-table .is-timeout {
+  color: var(--colorPaletteRedForeground1);
+}
+
+.selections-table .selections-probe-row.is-chosen {
+  background: var(--colorBrandBackground2);
+}
+
+.selections-table .selections-probe-row.is-chosen > :first-child {
+  box-shadow: inset 3px 0 0 var(--colorBrandStroke1);
+}
+
+.selections-table .selections-probe-row.is-chosen:hover {
+  background: var(--colorBrandBackground2Hover);
+}
+
+.selections-table .selections-probe-row.is-excluded {
+  color: var(--colorNeutralForeground3);
+}
+
+@media (max-width: 900px) {
+  .selections-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .selections-history {
+    position: static;
+    max-height: 220px;
+  }
+}

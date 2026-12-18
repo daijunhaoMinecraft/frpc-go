@@ -1,0 +1,12 @@
+/*
+ * 流量柱状图：Fluent 默认的悬浮框字号过大且会被图表容器裁切，
+ * 这里隐藏它，改用 TrafficHistoryChart 内自绘的紧凑提示。
+ */
+.traffic-history-chart .fui-cart__calloutContainer {
+  display: none;
+}
+
+/* 柱顶数值容易与悬浮提示重复，隐藏后由提示提供精确流量。 */
+.traffic-history-chart .fui-vsbc__barLabel {
+  display: none;
+}

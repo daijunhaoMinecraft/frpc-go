@@ -1,0 +1,220 @@
+# Agent.md
+
+维护 frpc-go 前先阅读本文件。变更界面流程、持久化、服务商适配或 API 时同步更新对应段落。
+
+## 项目结构
+
+frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/dist` 静态文件，React、TypeScript、Vite 与 Fluent UI v9 提供界面。默认监听 `127.0.0.1:8050`。
+
+| 路径 | 职责 |
+| --- | --- |
+| `main.go` | 打开 SQLite、注册适配器、启动 HTTP 服务和后台任务、关闭 frpc |
+| `internal/store` / `internal/model` | 配置验证、资源 DTO、SQLite 读写、优选记录与推送渠道 |
+| `internal/httpapi` | 通用 API、错误格式、静态文件和 SPA 回退 |
+| `internal/rules` | Go 正则校验（名称/标题/简介）、候选节点快照与后台刷新 |
+| `internal/schedule` | 解析和校验规则的共同计划，计算下一次节点池刷新与隧道检测时间 |
+| `internal/tunnels` | 运行意图、恢复、节点要求过滤、多轮 TCP 延迟优选与优选记录、隧道详情聚合 |
+| `internal/provider` | 服务商目录、通用 DTO（含账户资料）、隧道部署与进程控制接口 |
+| `internal/openfrp` / `internal/sakurafrp` / `internal/loliafrp` | 各服务商的授权、节点、远端隧道、客户端下载清单与启动参数 |
+| `internal/frpc` | 共用 frpc 下载、解包、运行和日志缓冲 |
+| `internal/cloudflare` | Cloudflare 区域查找、DNS 记录检查和同步 |
+| `internal/localports` | 枚举当前计算机 TCP/UDP 监听端口和进程信息，统计端口上的已建立连接数 |
+| `internal/notify` | 推送渠道类型目录（Server 酱 / PushPlus）、密钥校验和推送请求 |
+| `frontend/src/api` | API 类型、请求和错误处理 |
+| `frontend/src/pages` / `components` | 页面与交互组件 |
+| `frontend/src/navigation.ts` / `hooks` | 页面路径映射、地址栏同步与通用 hooks |
+
+## 界面约定
+
+- 保持页面简洁、美观，首屏直接进入「隧道管理」。每页突出一个主操作。使用清晰的标题、对齐和留白组织信息。
+- 浏览器标签、导航品牌和关于面板共用 `frontend/public/favicon.svg`。标签标题跟随当前页面。桌面导航分为工作区、资源管理和系统，平板收为图标栏，手机通过顶部菜单打开抽屉。
+- 「设置」在同一页展示外观、启动确认、账户流量保护和关于。宽屏在右侧显示关于，窄屏按顺序纵向排列。主题预览可选择跟随系统、浅色或深色，选中即保存。
+- 一组同类资源优先使用紧凑的列表。状态、内网目标、公网地址和规则可在同一行扫读。小屏允许自然换行，保留操作按钮和可访问名称。
+- 「隧道管理」分为「本软件创建的隧道」和「服务商原有隧道」两个明确区域，并分别在标题和每条记录上标注来源。「本软件创建的隧道」以卡片列出：顶部是隧道名、来源、状态与协议，中部是「内网目标 → 公网地址」链路加域名、节点、Proxy Protocol 等次级信息，底部是调度规则选择与编辑、启停、删除操作；点击卡片主体打开右侧详情抽屉（运行状态、连接数、账户流量、frpc 配置文件、最近优选）。「服务商原有隧道」按账户分组展示服务商上已有且不属于本软件的隧道，支持启动、停止和删除，不提供修改。「仪表盘」汇总各服务商账户的今日流量与最近 7 天趋势。「服务商账户」负责登录、查看账户资料与卡片趋势、查看节点以及删除账户。「域名」负责添加 Cloudflare 域名、检查 Token 权限、编辑同步设置和删除域名。「解析记录」按域名展示服务商上的全部可见解析记录，标注「自动同步」或「手动」，自动同步记录置顶且不能在此删除（提示前往隧道管理停止或删除对应隧道），支持添加、编辑单值 A/AAAA/CNAME 记录和删除手动或非系统记录。「客户端」直接下载和删除各家 frpc 核心。「优选结果」负责查看每次节点优选的各轮延迟、排除原因与最终节点，并可清空历史。「推送渠道」负责维护 Server 酱、PushPlus 等推送渠道、订阅事件和测试推送。「日志」负责查看和清空输出。
+- 只在操作需要时呈现权限不足、加载失败或缺少前置资源等提示。去掉重复说明、演示统计和常驻说明条。保留 OpenFrp OPENAPI 的社区声明。
+- 延续现有 Fluent UI 组件和明暗主题 tokens。新增弹窗保持单层交互，同时只打开一个模态层。顶层 `FluentProvider` 保持 `applyStylesToPortals={false}`，避免 Portal 继承应用外壳样式。
+- 页面与地址栏保持同步：`/dashboard`、`/tunnels`、`/rules`、`/selections`、`/providers`、`/frp`、`/domains`、`/records`、`/notifications`、`/logs`、`/settings`。切换导航时调用 `pushState` 更新路径，刷新、直链和前进后退按当前路径恢复页面；根路径或未知路径规范化为 `/tunnels`。后端 SPA 回退把非 API 路径交给前端。
+- 访问过的导航页面保持挂载，切换时只隐藏非当前页，回到页面时保留已加载数据、滚动位置和页面内状态。离开页面时关闭该页打开的弹窗，隐藏中的缓存页不保留模态层。
+
+## 仪表盘
+
+- 「仪表盘」是左侧导航的第一项，展示「流量概览」：今日已用、最近 7 天合计与每日流量折线图，并提供刷新按钮同时重读账户列表和流量数据。概览窗口固定为 7 天，因为 SakuraFrp 与 LoliaFrp 的流量历史接口最多提供最近 7 天。没有账户时显示空状态并引导去添加账户。
+- 折线图由前端自绘（SVG + ResizeObserver）：每个账户一条折线，颜色按账户在列表中的位置从 Fluent 调色板固定取色。默认显示全部账户；点击账户按钮切换该账户的显示/隐藏（`aria-pressed`），「全部显示」恢复所有账户。统计项（今日已用、窗口合计、显示账户数）只统计当前显示的账户。
+- 悬浮时显示竖向标记线与各折线自己的数据点，提示框按账户列出当天流量，名称使用「服务商 · 账户」格式（例如 `OpenFrp · daijunhao`），超过一个账户时追加合计行；账户按钮使用相同命名和色点，避免不同服务商的同名账户混淆。
+- 仪表盘和卡片趋势共用 `GET /api/traffic-overview` 一次请求：后端并行读取各账户的每日流量，把日期统一为 `YYYY-MM-DD`（SakuraFrp 的 `MM-DD` 按当前年份补全）后合并。单个账户读取失败只在结果中标记该账户的 `error`，其余账户与合计不受影响。账户条目带 `kindName`（适配器显示名，如 OpenFrp），供提示框和筛选按钮展示。两个页面各自在首次挂载时读取一次。
+
+## 服务商账户
+
+- 「服务商账户」以卡片网格展示账户：服务商与账户名、用户组、实名状态，卡片下方是「使用情况」面板，汇总剩余流量与进度、隧道数量配额、服务商给出的带宽和限速，以及最近 7 天的迷你流量趋势（折线与今日已用）。账户详情页从服务商实时读取资料：用户组与等级、实名认证、注册时间、用户组到期、剩余与今日流量、流量上限，以及服务商给出的带宽和隧道数量限制。
+- 「隧道管理」的「服务商原有隧道」按账号分组展示，排除本软件创建的随机名称隧道（`frp` + 12 位十六进制及旧版 `tun-` + 12 位十六进制）以及本地仍保留绑定的受管隧道；LoliaFrp 按隧道 `remark` 中的受管名称识别，避免误排除服务端随机命名的用户隧道，并在原有隧道列表、通知与日志分类标题中优先显示 `remark`（为空时回退真实 `name`）；真实 `name` 继续用于远端接口、日志缓冲和本地绑定匹配。原有隧道只提供启动、停止和删除，不支持修改；每组支持多选后批量启动或停止，启动只追加尚未运行的独立子进程，停止只结束所选隧道的子进程，其余原有隧道继续运行。原有隧道与受管隧道可以同时运行，互不拦截。删除运行中的原有隧道会先停止该隧道进程。
+- 网页右上角提供应用内通知。全局状态监听同时观察受管隧道列表和每条独立 frpc 进程：隧道从启动中进入运行状态时提示启动成功，并展示可一键复制的公网连接地址；启动接口报错或进程在启动确认前异常退出时提示启动失败及错误原因。通知在切换页面后仍可显示，首次加载不会把已经运行的隧道重复提示；启动接口返回的即时进程快照也会送入监听，避免在两次轮询之间快速失败而被漏报。
+- 账户详情的节点地址默认显示为圆点掩码，点击节点行内的眼睛图标或工具栏「显示全部地址」后才显示，且不提供批量复制节点地址的入口，避免地址被截图或误复制外传。搜索与筛选仍按真实节点信息匹配。
+- LoliaFrp 节点列表兼容数字型的 `traffic_ratio` 与 `load`，单个节点字段无法解析时只跳过该节点，不会让整页节点全部消失；节点选择器与账户详情统一显示服务商名称「LoliaFrp」。
+- OpenFrp 读取 `getUserInfo`：`inLimit`/`outLimit` 以 0.01 Mbps 为单位，展示为 `15.36 Mbps` 这类保留小数的文本；`traffic` 和 `monthlyTrafficLimit` 以 MiB 计。SakuraFrp 读取 `/user/info`，展示 `speed` 限速与 `tunnels` 隧道上限；`traffic` 为 `[今日消耗, 总剩余]`，单位是字节，适配器换算为 MiB 后再写入摘要。SakuraFrp 的 `realname` 是整数状态码：`0` 未实名、`1` 认证中、`2` 及以上已实名，只有认证通过才算已实名。LoliaFrp 读取 `/user/info`：`bandwidth_limit` 以 MB/s 展示，`traffic_limit`/`traffic_used` 为字节，适配器按 1024 换算剩余流量与上限（剩余不足上限的一半 MiB 向上取整，超额截断为 0）；用户角色 `user`/`sponsor`/`admin` 映射为普通用户/赞助者/管理员，`has_kyc` 与 `kyc_status`（`success`/`certifying`/`failed`）映射实名状态。读取失败时详情页保留节点列表并提示错误。
+- 账户摘要的 `limits` 与详情页的限制项来自同一适配器映射：OpenFrp 输出「下行带宽」「上行带宽」「隧道数量」，SakuraFrp 输出「用户组限速」「隧道数量上限」，LoliaFrp 在数值大于 0 时输出「带宽限制」（`N MB/s`）与「隧道数量上限」（`N 条`）。服务商没有返回的配额不写入摘要，卡片对应项自动隐藏。
+- 后端启动后会在后台重新读取已保存的账户资料：OpenFrp、SakuraFrp 与 LoliaFrp 各自刷新实名状态、流量单位、用户组、剩余流量与 `limits` 配额摘要。刷新失败只写入后端日志，不影响启动。
+- 账户摘要的流量统一使用 MiB。升级后首次启动会用 `dataVersion` 标记把旧版本按字节保存的 SakuraFrp 剩余流量一次性换算为 MiB，避免把字节当成 MiB 显示成天文数字。
+- 流量统一按 1024 换算：低于 1024 MiB 显示 MiB，否则显示 GB。服务商提供上限时显示「剩余 / 上限」和剩余百分比进度条（与服务商面板一致），未提供上限时只显示剩余用量。
+- 读取账户资料会刷新 SQLite 中的账户摘要（流量、流量上限、用户组、实名状态、配额），列表页无需为每个账户额外请求。服务商没有返回的资料项不在界面显示。
+- 删除账户会移除本地凭据，清理规则节点池中属于该账户的节点，并把按账户筛选的正则规则恢复为全部账户、尽快重新匹配节点；本地隧道与该账户的远程绑定一并解除（保留受管远端名称，重新添加账户后可按名称找回），下次启动重新选节点。服务商上的远程隧道和已下载的客户端核心不随账户删除。
+- 账户上的隧道正在运行或等待恢复，或该账户的 frpc 进程仍在运行时拒绝删除，由用户先停止隧道。
+
+## 隧道与节点规则
+
+- 「规则管理」的新建和编辑表单依次展示名称、候选节点摘要、检测方式、Ping 次数和节点池更新与检测计划；规则卡片展示 Ping 次数。Ping 次数按规则保存，范围为 1-10 次，默认 3 次。节点选择器按服务商返回的地区分组，手动模式可逐项、按地区或按全部筛选结果勾选，保留被过滤隐藏的选择，按账户 ID 和节点 ID 区分节点。自动匹配模式可预览地区与 Go 正则的组合结果。创建规则成功后留在规则管理页并刷新规则列表，不自动跳转隧道管理；进入隧道管理时再同步可选规则、域名和账户。
+- 自动匹配规则的节点池更新与运行中隧道的检测共用 `cron`。固定间隔支持秒、分钟、小时，默认 6 小时，最短 30 秒，从创建或最近保存规则的时刻起算。每天、每周（可多选）、每月按服务端本地时间执行，缺少指定日期的月份跳过。自定义支持六段（秒 分 时 日 月 周）及 `@every`、`@hourly`、`@daily`、`@weekly`、`@monthly`。运行中修改计划后，后台在下次轮询时重新计算。旧版 SQLite 的 `intervalHours` 由存储层迁移，编辑其他字段时保留原计划表达式。
+
+1. 在「隧道管理」保存协议、内网地址和端口。HTTP/HTTPS 还需选择已添加的域名。新建隧道通过「节点来源」Combobox 选择「普通创建（选择节点）」「走调度（节点优选）」或「指定隧道的节点」：普通创建直接选择服务商账户和节点，部署时只使用该节点，不进行 TCP 探测、节点优选或自动切换，也不写入优选记录；走调度按调度规则优选；指定隧道时复用目标隧道当前绑定的账户和节点。新建时默认普通创建；选择走调度且未指定规则时使用全部支持优选的服务商节点，没有调度规则时表单会提醒并可直接前往「规则管理」创建。每条调度隧道保存后仍可在卡片上调整规则。可选跟随目标排除自身、已跟随其他隧道节点或端口的隧道，以及会与当前配置形成相同「协议 + 外网端口 + 节点」组合的隧道，避免循环依赖和重复端点；没有可用目标时表单提示且不允许保存启动。外网端口选择「跟随指定隧道」时，节点也会复用同一目标节点。TCP/UDP 的外网端口策略新建时默认「手动指定」，端口输入框右侧提供「随机端口」按钮，按所选手动节点、调度规则候选节点或指定隧道节点的开放端口范围和当前占用情况生成端口；也可选择「随机分配」或跟随另一条 TCP/UDP 隧道。
+2. 点击启动后，后端保存运行意图，获取账户当前可用节点并执行规则。手动规则按账户和节点 ID 匹配。正则规则可分别按节点名称、节点标题（服务商 comments）和节点简介（description）匹配，三者同时填写时需同时满足，并可限制账户、地区和在线状态。地区与任一正则至少填写一项。正则使用 Go 语法，默认忽略大小写。选择「指定隧道的节点」时，使用目标隧道绑定的节点，不应用跟随隧道的调度规则；目标隧道不存在、节点不满足当前隧道要求或与目标形成相同协议、外网端口、节点组合时直接失败并跳过启动，不会回退到调度节点。启动节点跟随隧道时，被跟随的目标隧道也会一起启动：目标尚未绑定节点时先按目标自身的规则启动并绑定节点，再与跟随隧道一起部署；目标已运行时会重新部署并保留同组隧道。TCP/UDP 隧道可以在自身配置中选择随机端口、固定端口或跟随另一条 TCP/UDP 隧道。
+3. 调度先按规则得到候选池，再自动排除不符合当前隧道要求的节点并记录原因：节点不支持隧道协议、固定外网端口不在节点允许范围（OpenFrp 的 `allowPort`）、固定外网端口已被同账户其他远端隧道或本地隧道占用、节点离线或满载、开启 DNS 自动同步时节点没有公开目标。OpenFrp 根据用户组和实名认证筛掉不可用节点；LoliaFrp 根据 `need_kyc` 与账户实名状态筛掉不可用节点。LoliaFrp 不公开节点连接地址，节点 IP 只在创建隧道后返回，因此其节点不再进入调度规则候选池、规则节点选择器和调度候选；使用 LoliaFrp 时改走普通创建（选择节点），仍可在普通创建里看到并选择节点。若账号有节点使用权限但服务商隐藏了连接地址，页面省略该地址，调度可依据服务商在线状态。
+4. 速度策略按多轮 TCP 连接耗时选中位数最小的节点，并设有 15ms 切换阈值，当前节点只在中位数接近最优时保留。可用性策略优先保留健康的当前节点，需要切换时同样按中位数从低到高排序。每轮对所有候选地址并发探测，按规则设置的 Ping 次数执行（默认 3 轮，1-10 次），单次连接超时 1.5 秒。运行中按规则计划复查。未绑定规则时按速度策略每六小时复查。已运行时，候选账户读取失败会延后本次调度。
+5. 选点后按节点中位数从低到高依次尝试创建远端隧道：同一物理节点按候选账户顺序依次尝试，某个账户创建失败后换其他可用账户重试；所有账户都失败再尝试下一个节点。创建失败不会阻断后续候选，只有成功创建并启动的节点才标记为最终使用，失败原因写入优选记录。OpenFrp、SakuraFrp 与 LoliaFrp 创建隧道前都会复用已读取的隧道列表并请求 `/user/info` 获取最大隧道数，统一按 `当前隧道数 + 1 > 最大隧道数` 判断账号是否已满（OpenFrp 取 `proxies`，SakuraFrp 取 `tunnels`，LoliaFrp 取 `max_tunnel_count`）；已满且不存在可复用的同名同配置隧道时直接返回账号级上限错误并跳过创建请求，错误文案明确标记为本地预检拦截。若 `/user/info` 读取失败，则中止本次创建，不发起创建请求。若创建接口仍返回隧道数量已达到上限（包括 SakuraFrp 的 HTTP 500 响应体中 `code` 为 403 的上限提示），同样识别为账号级配额错误：自动跳过该账号的其余节点并尝试下一个账号；若已没有其他可用账号，则跳过剩余全部节点，不再逐个节点重试。每次启动前检查目标服务商的 frpc 核心，缺少时自动下载。固定端口或跟随端口在同一节点重启时复用已有绑定；随机分配模式每次启动都会先重新优选节点，再删除旧的受管远端隧道并重新创建，以获取符合新节点条件的新随机端口。换节点时先准备目标客户端，再停止 frpc、删除旧的受管远端隧道、创建新隧道并启动。OpenFrp 的 TCP/UDP 在选定节点后从允许范围随机选择公网端口，并跳过同账号同节点已占用的端口；SakuraFrp 与 LoliaFrp 交由服务端在选定节点后随机分配端口。
+6. 「设置 → 账户流量保护」可配置剩余流量阈值（单位 MiB，`0` 表示关闭）。启用后，调度候选会跳过剩余流量低于阈值的账户；后台每分钟检查当前活动受管隧道所用账户，低于阈值时停用该账户并重新优选切换，结果通过 `node_selected` 订阅推送通知。普通创建（固定节点）无法自动重新优选，触发时停止隧道并推送原因；所有账户都低于阈值或重新优选失败时同样停止原隧道，不再继续使用低流量账户。
+7. 后端启动时先重新按规则选节点，再恢复上次启动的隧道。启动失败或 frpc 意外退出后，后台按退避间隔重新尝试。手动停止会清除恢复意图，正常退出后端会停止子进程并保留恢复意图。关闭浏览器页面不影响后端进程。
+8. 删除会停止受管进程并取消自动恢复，再删除服务商上的对应隧道和 SQLite 本地记录。远端清理失败时保留本地记录，便于重试。远端已不存在时可以完成本地删除。
+9. 编辑隧道时停止运行中的 frpc，删除服务商上旧配置对应的远端隧道，保存新配置并清空旧映射。若隧道处于自动恢复状态，编辑完成后立即按新配置重新执行规则、同步 DNS 并启动。编辑或远端清理失败时保留本地配置和恢复意图。
+
+TCP/UDP 隧道的外网端口策略保存在隧道配置中。新建时界面默认「手动指定」，端口输入框右侧的「随机端口」按钮调用 `POST /api/tunnels/random-port`，结合所选调度规则（未选规则时为全部可用节点）或指定隧道绑定节点的开放端口范围（OpenFrp 的 `allowPort`、SakuraFrp 的高位端口范围及其他服务商默认高位范围）和本地/远程已占用端口选出一个可用的随机端口。TCP 与 UDP 的公网端口空间相互独立：同一节点上两类协议使用相同端口号可以正常创建，端口占用校验、随机端口和 OpenFrp 自动选端口都按协议分开统计。固定端口必须落在节点开放端口范围内，跟随端口会复用目标隧道的节点和公网端口；同协议的端口跟随目标不可选，避免产生相同协议、外网端口和节点。使用同一端口关系的 TCP/UDP 隧道会组成同一个部署组并一起启动，组内每条隧道使用独立 frpc 进程，适合 Windows RDP 的 TCP 主隧道与 UDP 辅助隧道；目标隧道运行中时，界面允许直接启动其端口跟随隧道。随机分配模式每次启动都会先执行节点优选，再重新随机端口，且端口必须满足所选节点的开放范围和占用条件；固定端口在同一节点重启时保持原绑定。OpenFrp 创建请求中的 `local_port` 和 `remote_port` 均使用 JSON 整数。创建前根据实时节点的 `protocolSupport` 校验协议，未指定时按允许范围随机选择。HTTP/HTTPS 使用绑定域名，不分配随机远端端口。SakuraFrp 的字段与节点能力继续由 SakuraFrp 适配器处理。LoliaFrp 的隧道名称由服务端随机生成，适配器把稳定的本地受管名称写入 `remark` 以便超时重试时按名称找回；HTTP/HTTPS 使用绑定域名，TCP/UDP 省略 `remote_port` 时由服务端自动分配，开启 Proxy Protocol 时在创建请求的 `config.proxy_protocol_version` 写入 `v2`。节点列表若返回 `ip_address`/`frps_port` 等连接字段会用于展示与探测，未返回时按在线状态兜底。
+
+启动 frpc 时每条隧道使用独立进程，由 `frpc.ProcessSet` 统一启停、聚合状态并共享按隧道分桶的日志存储。已有进程运行时，新启动的原有隧道或受管隧道会追加为新的独立子进程，而不是停止现有进程；停止按账户与远端隧道 ID 精确匹配，不影响同账户或其他账户的其他隧道。管理器为受管隧道保存本地隧道到远端进程的绑定，并返回逐进程状态 `runs`，使原有隧道与受管隧道可以同时运行且界面仍能分别显示在线状态。OpenFrp 和 SakuraFrp 适配器使用各自服务商要求的命令行参数传递账户凭据和单条远端隧道 ID：OpenFrp 使用 `-u <token> -p <id> -n --disable-log-color`，SakuraFrp 使用 `-f <access-key>:<id> --disable_log_color`。LoliaFrp 实现 `ConfigProvider` 并按单条隧道构建配置文件启动：通过 OAuth2 调用 `/user/frpc/config` 并优先使用 `lolia_config`，再由共用运行器把配置写入权限受限的临时 TOML 文件并以 `-c` 启动；隧道详情预览或 `BuildConfig` 仍支持把同节点多条隧道合并为一份配置。LoliaFrp 的客户端核心使用 `LoliaFRP-CLI <版本>` 作为下载清单与配置接口的 User-Agent。凭据只传给受管子进程并在日志中脱敏。其他服务商仍可实现 `ConfigProvider`，由共用运行器把远端配置文本写入权限受限的临时文件后使用 `-c` 或服务商声明的配置参数启动。需要 Proxy Protocol v2 时，OpenFrp 在远端创建请求中设置 `proxyProtocolVersion`，Lolia 的单隧道配置文件也会为 TOML 或 INI 代理段补充 v2 选项。
+
+节点跟随与端口跟随隧道会与目标隧道组成同一个部署组，活动与恢复入口使用目标隧道 ID。组内各隧道保留自己的公网端口策略，端口跟随成员复用目标端口；部署时按顺序为每条隧道启动独立 frpc 进程，停止组内任一隧道会停止整个进程组并清除恢复意图，同时标记组内隧道停止；目标隧道因复查、恢复或编辑重新部署时会保留仍处于运行状态的同组隧道。「本软件创建的隧道」支持多选同一部署组内的隧道一次性启动，或批量停止所选隧道；跨组多选启动会提示只选择同一组内的隧道。等待恢复但 frpc 并未实际运行的受管隧道不再阻塞其他手动启动，后端会先清除其恢复意图。同一后端实例同一时间只运行一个受管部署组，但原有隧道的独立进程可同时运行；停止或重新部署受管部署组只影响该组的远端隧道进程。服务商实现 `provider.Adapter`、`provider.TunnelProvisioner` 和 `provider.ClientManager`，HTTP 层使用通用路由。远端新建时生成随机字母数字名称，先写入 SQLite 再提交服务商 API，超时重试时可按原名找回。已建立的 OpenFrp 旧命名隧道仍可识别；LoliaFrp 的远端随机名称保存在本地绑定中，并按受管 `remark` 识别重复创建。界面使用用户填写的本地名称。
+
+## 隧道扩展选项
+
+- 隧道创建/编辑表单提供「服务商选项」分组，按所选节点所属服务商显示；选择走调度或指定隧道节点但尚未确定服务商时，两组选项都可预先配置，并按实际部署节点所属服务商生效。OpenFrp 支持数据加密（`dataEncrypt`）、数据压缩（`dataGzip`）、自动 TLS（关闭/开启/自定义证书文件名 `autoTls`）、自定义 TOML（`custom`）以及 HTTP/HTTPS 的强制 HTTPS（`forceHttps`）；Proxy Protocol v2 继续使用通用 `proxyProtocol` 开关并写入 `proxyProtocolVersion`。SakuraFrp 支持自动 HTTPS（`auto_https`：关闭/`auto`/自定义域名证书）、`auto_https_mode`（自动探测/`http`/`passthrough`/`https`）、`auto_https_policy`（`loose`/`exist`/`strict`）、访问认证密码 `auth_pass`、HTTPS 强制跳转状态码 `force_https`、仅 TCP 可用的多端口穿透模式（`moonlight` 对应「Moonlight 串流」）及其密码，以及每行 `key = value` 的额外 `extra` 配置。
+- 扩展选项保存在隧道的 `options` 字段，由存储层统一校验：拒绝换行/控制字符、非法枚举、含路径的证书文件名、非 TCP 隧道启用多端口模式、未选模式却填写多端口密码等。OpenFrp 创建请求发送 `dataEncrypt`、`dataGzip`、`autoTls`、`custom`、`forceHttps`，HTTP/HTTPS 的域名绑定字段 `domain_bind` 使用仅包含该域名的字符串数组（非域名隧道发送空数组）；读取 `getUserProxies` 时兼容 `domain` / `domain_bind` 的字符串或字符串数组，并从 `useEncryption`、`useCompression`、`autoTls`、`custom`、`forceHttps` 回填；同名隧道比较会包含这些字段，不一致返回冲突。SakuraFrp 将选项合并为换行分隔的 `extra`（`key = value`），结构化选项覆盖额外配置中的同名键；多端口模式以 `__natfrp__mux = {"profile":"moonlight","key":"..."}` 单行 JSON 传给服务商，同名隧道比较按配置项语义比较 `extra`。本地 OpenFrp `BuildConfig` 同时输出 `transport.useEncryption`、`transport.useCompression`、`transport.proxyProtocolVersion` 与自定义 TOML。
+
+## 隧道详情
+
+- 「隧道管理」卡片的正文可以点击，打开右侧详情抽屉。数据来自 `GET /api/tunnels/:id/detail`：隧道本体、frpc 进程状态、是否正被当前进程承载、内网端口连接数、所属账户流量、按当前绑定生成的 frpc 配置文件，以及该隧道最近 5 条优选摘要。除隧道本体与进程状态外都是附加信息，单项失败只写入各自的 `error` 字段，不会让整个请求失败。
+- 连接数统计内网端口上已建立的 TCP 连接：后端调用本机 `netstat`（Windows `netstat -ano -p tcp`，其他系统 `netstat -tn`）统计远端端口等于隧道 `localPort` 的 `ESTABLISHED` 连接。frpc 每转发一个客户端会话就会与本机服务建立一条 TCP 连接，因此该数字近似等于隧道当前活跃会话数。UDP 隧道是无连接的，接口返回 `supported: false`，界面说明无法统计。
+- 配置文件由服务商适配器的 `BuildConfig` 生成（OpenFrp 输出 TOML，SakuraFrp 直接返回服务商下发的 INI，LoliaFrp 解码服务商返回的 Base64 TOML 配置并优先使用 `lolia_config`），再经 `provider.MaskConfigSecrets` 把 `token`、`password`、`user`、`secret`、`key` 等键的值替换为 `******`，凭据不会出现在响应里。隧道尚未部署到服务商（没有远程隧道 ID）时返回提示文案而不是报错。
+- 服务商只提供账户级流量（今日、剩余、上限），不提供按隧道拆分的数据。详情中的流量区展示该隧道所属账户的流量，并在界面上明确说明这一点，不虚构隧道级流量。
+
+## 优选结果
+
+- 每次为调度隧道选择节点（启动、切换、按规则复查或账户流量低于阈值）都会写入一条优选记录，最多保留最近 300 条，记录包含隧道、规则、检测方式、按规则轮数（默认 3 轮）的 TCP 延迟、每个候选的排除原因、最终节点、错误和推送状态；普通创建固定使用所选节点，不探测也不生成优选记录。
+- 「优选结果」左侧按时间倒序列出每次优选（yyyy/mm/dd hh:mm:ss），选中后右侧依次是概要卡（隧道、最终节点、检测方式、推送状态、规则、创建时间、候选节点统计，右上角导出与删除）和候选节点延迟卡。表格列出本次参与优选的**全部候选节点**（不做前端过滤）：顶部依次为「第一次测试」「第二次测试」「第三次测试」，失败轮显示超时，右侧为中位数与结果说明（最终使用、可用、测试超时、被排除及原因，包含创建远端隧道失败）；被排除的行置灰，最终使用的节点高亮。点击任意表头可按该列排序（再次点击切换升序/降序，升序时延迟最低的排最前），无有效延迟的节点始终排在最后，排序后可点「恢复默认顺序」回到原始顺序。绑定规则的记录展示规则选中的候选池（正则匹配或手动勾选的节点）；未绑定规则时候选来自全部账户的可用节点，页面会提示该记录未绑定候选规则。页面支持刷新列表和清空历史，单条记录可删除或导出为 JSON 文件（包含全部候选与排除原因）。
+- 记录保存后按推送渠道的 `node_selected` 订阅发送推送；推送失败只写后端日志，不影响隧道部署，记录上的推送状态表示是否至少有一个渠道成功。
+
+## 推送渠道
+
+- 「推送渠道」独立于「设置」，负责新增、编辑、删除推送渠道，启用或停用、订阅事件（启动成功或节点优选结果）以及发送测试推送。当前支持 Server 酱（Turbo、Server 酱³ 与 Max 按 SendKey 格式自动识别）和 PushPlus（推送加，使用 Token）；渠道类型的名称、密钥标签与说明由 `GET /api/notification-kinds` 提供给前端，新增服务商时在 `internal/notify` 登记即可。SendKey / Token 只保存在 SQLite 的凭据列，API 响应仅返回是否已配置。
+- 每个渠道可订阅 `tunnel_ready`（受管隧道启动成功）与 `node_selected`（节点优选完成，也包含账户流量低于阈值引发的停用、重新优选或失败通知），后端按事件遍历启用且已配置的渠道，按渠道类型分别请求对应推送接口。测试推送使用已保存的密钥。
+- 旧版本保存在「设置 → 通知」的 Server 酱配置会在启动时一次性迁移为一个订阅两个事件的推送渠道，并清空旧设置中的密钥；设置 API 的旧字段保留以兼容旧调用，界面不再展示。
+
+## 日志
+
+- 「日志」按 frpc 进程关联日志，不解析、不匹配输出内容：每条隧道启动独立 frpc 进程，启动时把隧道名称传入运行器（`ProcessStartOptions.LogTunnels`），该进程的全部 stdout/stderr 原样写入本隧道的独立日志缓冲。标准 `[隧道名]`、SakuraFrp 前缀、以及没有隧道名的版本、节点、限速等输出都会完整保留；同组其他隧道的进程输出不会混入。原有隧道单独列在「原有隧道」分组并标注「原有」。
+- 进程启停、读取输出失败等运行器生命周期事件只写入「系统 / 通用」缓冲；原始 frpc stdout/stderr 不进入系统分类。「前端日志」单独记录接口与界面日志。
+- 前端按分类分别请求 `GET /api/process/logs`：选中隧道携带 `tunnel=<远端隧道名>` 与 `after` 游标，直接读取该隧道的日志缓冲并增量返回；系统分类携带 `general=1` 与 `after`，读取生命周期缓冲；两者均不传时返回全部日志。响应中的 `counts` 提供各隧道缓冲与系统日志的条数统计；`source` 变化时从头读取。清空只清除当前适配器的全部日志缓冲。
+
+## DNS 与解析记录
+
+- HTTP 和 HTTPS 隧道使用绑定域名的自动同步设置。首次启动、恢复或切换节点时，先检查区域和同名记录，再在启动 frpc 前把 DNS 指向选中的节点。节点域名使用 CNAME，公开 IPv4 和 IPv6 分别使用 A 和 AAAA。自动同步需要节点提供公开地址。
+- 域名页默认启用自动同步并使用「仅 DNS」。需要 Cloudflare 代理时可按域名开启。Token 需要该区域的 DNS Edit 权限。Zone ID 留空时按域名查找，另需 Zone Read 权限。
+- 同名记录中只有一条普通 A/AAAA/CNAME 时会自动覆盖为目标内容并写入本软件归属注释，不再因为原有备注不同而报错；多条同名地址记录、NS/SOA 或服务商标记为多值、非默认线路、特殊状态的记录仍按冲突处理。内容和代理设置均一致的现有记录直接使用并保留原备注。删除 HTTP/HTTPS 隧道时会先停止 frpc，再删除远端隧道和本软件自动同步创建的主机解析记录；若仍有其他隧道使用同一主机名则保留，评论/备注不属于本软件的手工记录不会被删除。停止隧道与删除域名配置仍保留解析记录。
+- 域名管理可以使用保存中的 Token 或本次输入的 Token 读取全部可用 Cloudflare 区域，保存所选 Zone ID 以减少后续启动时的区域查询。
+- 域名页的卡片展示域名、自动同步开关、代理方式、Zone 来源和正在使用它的隧道数量；列表页可以编辑、删除域名，并可逐张卡片或保存前「检查权限」。
+- 「解析记录」页按已配置域名分组读取服务商记录，隐藏 NS/SOA 系统记录，并区分「自动同步」与「手动」记录。自动同步记录始终置顶且不可删除，接口会返回冲突并提示去隧道管理停止或删除对应隧道。支持添加和编辑单值 A/AAAA/CNAME 记录（Cloudflare/ESA 支持代理开关，ESA 不支持 AAAA）；含多条值、非默认线路或特殊状态的记录不可在页面编辑，但可删除。保存在服务商记录备注/描述中的自动同步归属会在编辑时保留。
+- 权限检查由后端调用 Cloudflare：`/user/tokens/verify` 验证 Token 状态；Zone ID 留空时读取区域列表并要求 Zone Read，保存了 Zone ID 时跳过该步；随后探测 DNS 读取与写入——写权限通过 `PATCH` 一个不存在的随机记录 ID 判断，缺少权限返回 401/403，有权限返回 404/400，不会创建或修改任何记录。结果按项返回 `ok`/`failed`/`skipped`/`unknown`，前端逐项展示；检查结果只保存在页面内，不写入数据库。
+- 删除域名会移除本地配置和 Token，但保留 Cloudflare 上已创建的 DNS 记录。仍有本地隧道引用该域名时拒绝删除，前端会列出这些隧道并要求先修改或删除。
+
+## 启动确认与推送
+
+- frpc 进程启动后进入 `starting`。只匹配当次进程的 stdout 或 stderr，首次命中才切到 `running`。`ProcessStatus.running` 表示进程是否仍在运行，状态确认读 `state`。
+- 「设置 → 启动确认」可以修改启动成功正则或恢复默认。默认识别「启动成功」和 `start proxy success` 等日志。规则在下一次启动生效。等待超过一分钟时显示提示，后续匹配仍可确认成功。
+- 启动确认只推送一次，内容包含隧道名、账户、节点和可用的公网入口，按「推送渠道」中订阅了 `tunnel_ready` 的启用渠道发送。渠道与事件在前述「推送渠道」页面维护；Server 酱 Turbo、Server 酱³ 和 Max 根据 SendKey 前缀分别请求对应官方入口，PushPlus 请求推送加接口，均保留密钥大小写。推送失败写入后端日志，隧道继续运行。
+- SendKey / Token 保存在 SQLite 的凭据列，渠道 API 仅返回配置状态。旧版「设置 → 通知」字段已迁移，接口保留兼容。
+
+## SQLite 与凭据
+
+- 默认数据库 `data/frpc-go.sqlite`，用 `FRPC_DB_PATH` 覆盖。使用 `database/sql` 与纯 Go 的 `modernc.org/sqlite` 驱动。启动时创建表并加载资源。保存成功后再更新内存视图。
+- SQLite 保存主题、服务商账户及凭据、域名及凭据、规则和匹配结果、隧道与远端绑定、待恢复隧道 ID、优选记录、推送渠道及凭据。日志仍采用每个适配器的内存环形缓冲。主题 localStorage 用作首屏缓存和旧浏览器配置的回退。设置记录中的 `dataVersion` 用于记录已完成的一次性数据迁移，由适配器在启动时检查。
+- 凭据存放在 SQLite 的独立列，目前未做应用层加密。将数据库及其备份作为私密数据保管。凭据不得进入 API 响应、浏览器存储或日志。OpenFrp 与 SakuraFrp 按官方客户端要求传递启动参数；LoliaFrp 只保存 OAuth2 access/refresh token 和登录时使用的 Client ID，刷新令牌时串行执行并在 401 时最多重试一次，临时 frpc 配置文件使用受限权限并在进程结束后删除；进程输出会对凭据脱敏。
+- 每个数据库由一个后端实例使用。默认仅供本机访问。服务目前没有登录鉴权，开发 CORS 允许跨来源访问。
+
+## 常用 API
+
+前缀 `/api`，错误结构为 `{"error":{"code":"…","message":"…"}}`。采用统一 JSON DTO，服务商的隧道和节点 ID 以字符串表示。
+
+| 路径 | 方法与用途 |
+| --- | --- |
+| `/health`、`/system` | `GET` 健康状态和系统环境 |
+| `/local-ports` | `GET` 读取当前计算机 TCP/UDP 监听端口，包含监听地址、端口、PID 和进程名，供隧道表单快速填充内网端口 |
+| `/clients`、`/clients/:kind` | `GET` 查看各家客户端。`POST` 下载核心。`DELETE` 删除已停止的客户端和版本清单 |
+| `/settings` | `GET` 读取设置，`PATCH` 更新主题、`startupPattern`、`trafficThresholdMiB`（账户剩余流量阈值，`0` 关闭）。旧版 `serverChanEnabled` / `serverChanSendKey` 字段保留兼容，界面已迁移到推送渠道 |
+| `/settings/notifications/test` | `POST` 用旧版保存的 SendKey 发送一条测试消息，仅为兼容保留 |
+| `/notification-kinds` | `GET` 支持的推送渠道类型：类型标识、显示名称、密钥标签与说明（Server 酱 / PushPlus），供前端渲染类型选择 |
+| `/notification-channels`、`/notification-channels/:id` | `GET` 列出推送渠道。`POST` 新建（`kind` + Server 酱 SendKey 或 PushPlus Token + 事件）。`PATCH` 更新名称、启用状态、订阅事件或替换 / 移除密钥。`DELETE` 删除渠道 |
+| `/notification-channels/:id/test` | `POST` 用该渠道已保存的密钥发送测试消息 |
+| `/provider-catalog` | `GET` 适配器、能力与登录方式 |
+| `/providers`、`/providers/:id` | 列出、添加、读取服务商账户。`DELETE` 删除账户，并清理规则节点池和本地隧道的引用 |
+| `/providers/:id/profile` | `GET` 从服务商实时读取账户资料：用户组、实名、流量与流量上限、带宽和隧道数量限制 |
+| `/traffic-overview?days=7` | `GET` 汇总所有账户的每日流量：今日已用、窗口合计与按账户拆分的序列，供流量概览和卡片趋势使用 |
+| `/providers/:id/nodes`、`/nodes` | `GET` 账户或所有账户有权使用的节点 |
+| `/providers/:id/tunnels` | `GET` 该账户在服务商上的原有隧道，已排除本软件创建及本地绑定的受管隧道 |
+| `/providers/:id/tunnels/:tunnelId/start`、`/providers/:id/tunnels/:tunnelId/stop` | `POST` 启动或停止一条服务商原有隧道，沿用当前启动成功确认规则 |
+| `/providers/:id/tunnels/batch/start`、`/providers/:id/tunnels/batch/stop` | `POST` 批量启动或停止该账户的原有隧道，请求体 `{"tunnelIds":[…]}`；启动时保留同账户已运行的原有隧道，停止只结束命中的独立子进程 |
+| `/providers/:id/tunnels/:tunnelId` | `DELETE` 停止并删除一条服务商原有隧道 |
+| `/provider-auth-requests`、`/provider-auth-requests/:id` | `POST` 发起授权（可选 `credentials` 传 `remote` 方式所需参数，如 LoliaFrp 的 `client_id`），`GET` 轮询结果，`DELETE` 取消 |
+| `/domains`、`/domains/:id` | 列出、添加、读取 Cloudflare 域名配置。`PATCH` 可更新 Token、Zone ID、DNS 自动同步和代理开关。`DELETE` 删除域名与本地 Token，仍被隧道引用时返回 409 |
+| `/domains/zones` | `POST` 使用本次提交或已保存的 Cloudflare Token 读取可用区域，响应只包含 Zone ID 和域名 |
+| `/domains/verify` | `POST` 检查 Cloudflare Token 权限。可传 `domainId` 使用已保存的 Token，或直接传 `apiToken`、`name`、`zoneId`，响应为逐项检查结果 |
+| `/domains/:id/records` | `GET` 读取该域名下全部可见解析记录（含自动同步标记与是否可编辑）；`POST` 新增一条手动 A/AAAA/CNAME 解析记录 |
+| `/domains/:id/records/:recordId` | `PUT` 修改一条单值 A/AAAA/CNAME 解析记录，保留原有归属备注；`DELETE` 删除手动解析记录，自动同步记录返回 409 并提示前往隧道管理处理 |
+| `/rules`、`/rules/:id` | `GET` 列出或读取规则，`POST` 新建，`PUT` 整体编辑，`DELETE` 删除。写入时提供 `name`、`strategy`、`cron`、`pingCount`（1-10，省略或 `0` 默认 3）和 `nodes` 或 `nodeSelector`。外网端口策略在隧道配置中保存 |
+| `/rules/node-preview`、`/rules/:id/refresh-nodes` | `POST` 预览匹配结果：传 `names` 时按名称正则返回字符串数组（旧接口），传 `nodes` 时按名称 / 标题 / 简介正则返回 `matched` 键数组。强制刷新候选节点 |
+| `/selections`、`/selections/:id` | `GET` 读取优选摘要列表或单条完整记录；`DELETE /selections` 清空历史，`DELETE /selections/:id` 删除单条记录 |
+| `/tunnels`、`/tunnels/:id` | 列出、创建、读取隧道。新建可在请求中附带已存在的 `ruleId` 绑定规则，留空表示自动选择；`nodeMode` 为 `schedule`（走调度）或 `match`（跟随指定隧道节点），跟随端口时节点也按 `match` 处理，`matchTunnelId` 指定目标并校验循环引用和相同协议、外网端口、节点冲突；`PUT` 编辑配置并在原隧道启用时重新部署，传入非空 `ruleId` 时同步更新绑定；`PATCH` 更新 `ruleId`，空字符串恢复自动选择；`DELETE` 删除隧道 |
+| `/tunnels/random-port` | `POST` 根据隧道协议、`ruleId` 规则候选节点（已有隧道可传 `tunnelId`）或 `nodeMode=match` + `matchTunnelId` 指定隧道节点，随机选择一个位于节点开放端口范围内且未被本地或远程隧道占用的公网端口，响应 `{"port": …}` |
+| `/tunnels/:id/detail` | `GET` 读取隧道详情：进程状态、内网端口连接数、所属账户流量、脱敏的 frpc 配置文件与最近优选摘要。附加信息单项失败只写 `error` 字段 |
+| `/tunnels/:id/start`、`/tunnels/:id/stop` | `POST` 启停受管隧道。返回状态、远端绑定和 `autoStart` |
+| `/tunnels/batch/start`、`/tunnels/batch/stop` | `POST` 批量启停本软件创建的隧道，请求体 `{"ids":[…]}`；批量启动只允许同一节点跟随组内的隧道，返回更新后的隧道数组 |
+| `/process` | `GET` 进程状态。为既有调用保留 `POST` 直接启动和 `DELETE` 停止能力 |
+| `/process/logs?after=N&tunnel=<远端隧道名>` | `GET` 按隧道增量读取日志，使用上一页的 `nextCursor`；`general=1` 只读取系统 / 通用日志；不传 `tunnel` 与 `general` 时返回全部日志。响应 `counts` 给出各隧道及系统日志条数。`DELETE` 清空 |
+
+## 构建与运行
+
+```powershell
+Set-Location frontend
+npm install
+npm run build
+Set-Location ..
+go build ./...
+go run .
+```
+
+HTTP 服务同时提供控制台和 API。OpenFrp 支持 Authorization 和浏览器授权。SakuraFrp 使用访问密钥登录。LoliaFrp 仅支持 OAuth2 设备授权：用户在 LoliaFrp 面板创建 OAuth2 应用（public 类型即可）后填写 Client ID，或由后端环境变量提供，授权页展示用户码并在浏览器确认。各家核心分别安装到自己的数据目录。OpenFrp 从官方发布包只提取 frpc 文件，SakuraFrp 下载官方清单指定的独立 frpc 文件并校验大小与 MD5，LoliaFrp 从 GitHub Release 下载对应平台压缩包并校验清单中的 SHA256。
+
+| 环境变量 | 默认值或用途 |
+| --- | --- |
+| `FRPC_ADDR` | `127.0.0.1:8050` |
+| `FRPC_DIST_DIR` | `frontend/dist` |
+| `FRPC_DB_PATH` | `data/frpc-go.sqlite` |
+| `FRPC_OPENFRP_DIR` | `data/openfrp` |
+| `FRPC_OPENFRP_API_BASE` | `https://api.openfrp.net` |
+| `FRPC_OPENFRP_ACCESS_BASE` | `https://access.openfrp.net` |
+| `FRPC_OPENFRP_UA` | 覆盖 OpenFrp API 应用标识，与凭据分开设置 |
+| `FRPC_SAKURAFRP_DIR` | `data/sakurafrp` |
+| `FRPC_SAKURAFRP_API_BASE` | `https://api.natfrp.com/v4` |
+| `FRPC_LOLIAFRP_DIR` | `data/loliafrp` |
+| `FRPC_LOLIAFRP_API_BASE` | `https://api.lolia.link/api/v1` |
+| `FRPC_LOLIAFRP_CLIENT_ID` | LoliaFrp OAuth2 应用 Client ID（public 类型即可；也可在前端授权时填写） |
+| `FRPC_LOLIAFRP_CLIENT_SECRET` | confidential OAuth2 应用的 Client Secret，可选 |
+| `VITE_API_BASE_URL` | 构建期设置。缺省时使用同源 `/api` |
+
+Go 代码使用 `gofmt`，TypeScript 使用严格模式。改动后构建对应部分。验收范围以当前任务为准，构建通过只表明代码可以编译和打包。
+
+[OpenFrp OPENAPI 文档](https://github.com/ZGIT-Network/OPENFRP-APIDOC/blob/main/README.md)
+
+[SakuraFrp API 文档](https://api.natfrp.com/docs/) · [SakuraFrp frpc 指南](https://doc.natfrp.com/frpc/usage.html)
+
+[LoliaFrp API 文档](https://api-docs.lolia.link/llms.txt)
+
+[Server 酱文档](https://sct.ftqq.com/)
+
+[PushPlus 推送加文档](https://www.pushplus.plus/doc/)
+
+[Cloudflare DNS API 文档](https://developers.cloudflare.com/api/resources/dns/subresources/records/)

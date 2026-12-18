@@ -1,0 +1,129 @@
+.app-notification-viewport {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 2000;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(400px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.app-notification {
+  --notification-accent: var(--colorBrandForeground1);
+  pointer-events: auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 14px 10px 14px 14px;
+  color: var(--colorNeutralForeground1);
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-left: 4px solid var(--notification-accent);
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18), 0 2px 8px rgba(15, 23, 42, 0.1);
+  animation: app-notification-in 180ms ease-out;
+}
+
+.app-notification-success {
+  --notification-accent: var(--colorPaletteGreenForeground1);
+}
+
+.app-notification-error {
+  --notification-accent: var(--colorPaletteRedForeground1);
+}
+
+.app-notification-warning {
+  --notification-accent: var(--colorPaletteDarkOrangeForeground1, #c76b00);
+}
+
+.app-notification-info {
+  --notification-accent: var(--colorBrandForeground1);
+}
+
+.app-notification-icon {
+  display: flex;
+  padding-top: 1px;
+  color: var(--notification-accent);
+  font-size: 22px;
+  line-height: 1;
+}
+
+.app-notification-content {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.app-notification-title {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.app-notification-message {
+  display: block;
+  color: var(--colorNeutralForeground2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.app-notification-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  padding: 6px 6px 6px 10px;
+  border: 1px solid var(--colorNeutralStroke3);
+  border-radius: 8px;
+  background: var(--colorNeutralBackground2);
+}
+
+.app-notification-address-label {
+  color: var(--colorNeutralForeground3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.app-notification-address code {
+  flex: 1;
+  min-width: 120px;
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.app-notification-copy,
+.app-notification-dismiss {
+  min-width: 26px;
+  flex-shrink: 0;
+}
+
+@keyframes app-notification-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (max-width: 700px) {
+  .app-notification-viewport {
+    top: 12px;
+    right: 12px;
+    width: calc(100vw - 24px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-notification {
+    animation: none;
+  }
+}

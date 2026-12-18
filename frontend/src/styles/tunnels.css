@@ -1,0 +1,678 @@
+/* 隧道管理页：卡片列表 + 右侧详情抽屉 */
+.tunnel-page {
+  display: grid;
+  gap: 16px;
+}
+
+/* 区分本软件创建的受管隧道与服务商原有隧道 */
+.tunnel-section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.tunnel-section-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tunnel-section-hint {
+  color: var(--colorNeutralForeground3);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-bulk-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.tunnel-card-select {
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 卡片列表：宽屏自动铺列，窄屏单列 */
+.tunnel-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  align-items: stretch;
+}
+
+.tunnel-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 20px 16px;
+  overflow: hidden;
+  background-color: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 12px;
+  transition:
+    background-color 0.12s ease,
+    border-color 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+/* 鼠标悬停或键盘聚焦时，左侧出现品牌色竖条，提示卡片主体可以打开详情 */
+.tunnel-card::before {
+  content: '';
+  position: absolute;
+  inset-block: 10px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+  background-color: var(--colorBrandStroke1);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+  pointer-events: none;
+}
+
+.tunnel-card:hover {
+  border-color: var(--colorBrandStroke2);
+  box-shadow: 0 4px 16px #1637660c;
+}
+
+.tunnel-card:hover::before,
+.tunnel-card:focus-within::before {
+  opacity: 1;
+}
+
+/* 卡片主体：名称、状态、链路与描述，整块可点击打开详情抽屉 */
+.tunnel-card-main {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tunnel-card-main {
+  user-select: text;
+}
+
+/* 标题按钮：外观保持为普通标题，只负责打开详情与键盘焦点 */
+.tunnel-card-title {
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.tunnel-card-title:hover .tunnel-card-name {
+  color: var(--colorBrandForeground1);
+}
+
+.tunnel-card-title:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: 3px;
+}
+
+/* 可复制文本：地址可选中，旁边的复制按钮悬停或聚焦时才明显 */
+.tunnel-copy {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  cursor: text;
+}
+
+.tunnel-copy code {
+  user-select: text;
+}
+
+.tunnel-copy-button {
+  min-width: 20px;
+  height: 20px;
+  padding: 0;
+  color: var(--colorNeutralForeground3);
+  opacity: 0.55;
+  transition: opacity 0.12s ease;
+}
+
+.tunnel-copy:hover .tunnel-copy-button,
+.tunnel-copy-button:focus-visible {
+  opacity: 1;
+  color: var(--colorBrandForeground1);
+}
+
+.tunnel-card-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tunnel-card-name {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tunnel-card-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  min-width: 0;
+  padding: 12px;
+  background-color: var(--colorNeutralBackground2);
+  border: 1px solid var(--colorNeutralStroke3);
+  border-radius: 8px;
+  font-size: var(--fontSizeBase200);
+}
+
+.tunnel-card-chain code {
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: var(--fontSizeBase300);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-card-protocol {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase100);
+  font-weight: var(--fontWeightSemibold);
+  letter-spacing: 0.04em;
+}
+
+.tunnel-card-arrow {
+  color: var(--colorBrandForeground1);
+}
+
+.tunnel-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-width: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tunnel-card-meta code {
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+}
+
+.tunnel-card-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--colorNeutralForeground2);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-card-error {
+  padding: 6px 10px;
+  background-color: var(--colorPaletteRedBackground1);
+  border-radius: 6px;
+}
+
+.tunnel-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+  margin-inline-start: auto;
+}
+
+/* 卡片底部：调度规则、自动恢复提示与编辑、启停、删除操作固定在底部，避免同排卡片参差 */
+.tunnel-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--colorNeutralStroke3);
+}
+
+.tunnel-card-rule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.tunnel-rule {
+  width: 230px;
+  max-width: 100%;
+}
+
+.tunnel-note {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+}
+
+.tunnel-error {
+  color: var(--colorPaletteRedForeground1);
+  overflow-wrap: anywhere;
+}
+
+/* 「新建/编辑隧道」弹窗中的开关型选项 */
+.tunnel-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--colorNeutralForeground1);
+  cursor: pointer;
+}
+
+.tunnel-option input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--colorBrandBackground);
+  cursor: pointer;
+}
+
+/* ===== 隧道详情抽屉 ===== */
+
+.tunnel-drawer-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.tunnel-drawer-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tunnel-drawer-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 4px;
+  padding-bottom: 8px;
+}
+
+.tunnel-drawer-loading {
+  display: flex;
+  justify-content: center;
+  padding: 40px 0;
+}
+
+.tunnel-drawer-error {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.tunnel-drawer-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  width: 100%;
+  margin-inline-start: auto;
+}
+
+/* 删除是危险操作：放到最左侧，与编辑、启停分开 */
+.tunnel-drawer-delete {
+  order: -1;
+  margin-inline-end: auto;
+}
+
+/* 顶部总览：链路 + 四个实时指标 */
+.tunnel-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  background-color: var(--colorNeutralBackground2);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 10px;
+}
+
+.tunnel-hero-chain {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.tunnel-hero-endpoint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  background-color: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke3);
+  border-radius: 8px;
+}
+
+.tunnel-hero-endpoint code {
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-hero-label {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+}
+
+.tunnel-hero-arrow {
+  color: var(--colorBrandForeground1);
+  font-size: 18px;
+}
+
+.tunnel-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.tunnel-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  background-color: var(--colorNeutralBackground1);
+  border-radius: 8px;
+}
+
+.tunnel-stat dt {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+}
+
+.tunnel-stat dd {
+  margin: 0;
+  color: var(--colorNeutralForeground1);
+  font-size: 20px;
+  font-weight: var(--fontWeightSemibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+/* 详情分区：与「优选结果」页的概要卡片保持一致 */
+.tunnel-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background-color: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 8px;
+}
+
+.tunnel-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.tunnel-section-title {
+  margin: 0;
+}
+
+.tunnel-section-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.tunnel-detail-note {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.tunnel-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 24px;
+  margin: 0;
+}
+
+.tunnel-fact {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tunnel-fact-wide {
+  grid-column: 1 / -1;
+}
+
+.tunnel-fact-label {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+}
+
+.tunnel-fact-value {
+  margin: 0;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-chain {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+
+.tunnel-chain code {
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: var(--fontSizeBase200);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-chain-arrow,
+.tunnel-chain-empty {
+  color: var(--colorNeutralForeground3);
+}
+
+.tunnel-chain-empty {
+  font-size: var(--fontSizeBase200);
+}
+
+/* 当前连接数：大数字 + 说明 */
+.tunnel-connection {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.tunnel-connection-value {
+  flex: 0 0 auto;
+  color: var(--colorNeutralForeground1);
+  font-size: 28px;
+  font-weight: var(--fontWeightSemibold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.tunnel-connection-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+/* 账户流量：今日 / 剩余 / 上限 */
+.tunnel-traffic {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--colorNeutralStroke3);
+}
+
+.tunnel-traffic-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.tunnel-traffic-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px 12px;
+  margin: 0;
+}
+
+.tunnel-traffic-metric {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.tunnel-traffic-metric dt {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+}
+
+.tunnel-traffic-metric dd {
+  margin: 0;
+  color: var(--colorNeutralForeground1);
+  font-size: var(--fontSizeBase300);
+  font-weight: var(--fontWeightSemibold);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* 配置文件代码块：卡片内滚动，最高 280px */
+.tunnel-config {
+  max-height: 280px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background-color: var(--colorNeutralBackground2);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 8px;
+  color: var(--colorNeutralForeground1);
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre;
+}
+
+.tunnel-config:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+/* 最近优选：时间 + 策略 + 结果 */
+.tunnel-selections {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tunnel-selection {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background-color: var(--colorNeutralBackground2);
+}
+
+.tunnel-selection-time {
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tunnel-selection-outcome {
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .tunnel-card {
+    padding: 12px;
+  }
+
+  .tunnel-card-actions {
+    flex-basis: 100%;
+    justify-content: flex-end;
+  }
+
+  .tunnel-traffic-metrics,
+  .tunnel-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tunnel-hero-chain {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .tunnel-hero-arrow {
+    justify-self: center;
+    transform: rotate(90deg);
+  }
+
+  .tunnel-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

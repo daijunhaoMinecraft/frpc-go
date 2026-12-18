@@ -1,0 +1,216 @@
+.app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  background: var(--colorNeutralBackground2);
+}
+
+.app-sidebar,
+.app-drawer.fui-OverlayDrawer {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+  width: 224px;
+  flex-shrink: 0;
+  padding: 26px 16px 16px;
+  background: var(--colorNeutralBackground1);
+  border-right: 1px solid var(--colorNeutralStroke2);
+}
+
+.app-brand {
+  display: flex;
+  align-items: center;
+  padding-left: 10px;
+  gap: 12px;
+  color: var(--colorNeutralForeground1);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.app-brand img {
+  border-radius: 27%;
+  box-shadow: 0 4px 10px #2255d627;
+}
+
+.app-brand strong {
+  font-size: 24px;
+  letter-spacing: -1px;
+  margin-right: 2px;
+}
+
+.app-nav {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  min-height: 0;
+}
+
+.app-nav-groups {
+  flex: 1;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.app-nav section {
+  display: grid;
+  gap: 4px;
+}
+
+.app-nav section + section {
+  margin-top: 26px;
+}
+
+.app-nav h2 {
+  margin: 0 14px 4px;
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.app-nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 42px;
+  padding: 8px 14px;
+  background: transparent;
+  border: none;
+  border-radius: 9px;
+  color: var(--colorNeutralForeground2);
+  font: inherit;
+  cursor: pointer;
+  transition: background-color 120ms, color 120ms;
+}
+
+.app-nav-item svg {
+  font-size: 21px;
+}
+
+.app-nav-item:hover {
+  background: var(--colorNeutralBackground2);
+  color: var(--colorNeutralForeground1);
+}
+
+.app-nav-item[aria-current] {
+  background: var(--colorBrandBackground2);
+  color: var(--colorBrandForeground1);
+  font-weight: 600;
+}
+
+.app-nav-item:focus-visible {
+  outline: 2px solid var(--colorStrokeFocus2);
+  outline-offset: -2px;
+}
+
+.app-nav-footer {
+  border-top: 1px solid var(--colorNeutralStroke2);
+  padding-top: 14px;
+}
+
+/* 每个缓存页独立滚动，切换页面后可回到原来的位置。 */
+.app-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.app-content,
+.app-page {
+  height: 100%;
+}
+
+.app-page {
+  overflow: auto;
+  padding: 34px clamp(22px, 3.4vw, 56px) 48px;
+}
+
+.app-page > section {
+  max-width: 1320px;
+  margin-inline: auto;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app-mobile-bar {
+  display: none;
+}
+
+.app-drawer.fui-OverlayDrawer {
+  width: min(290px, 92vw);
+  align-items: stretch;
+  padding-top: 18px;
+  gap: 24px;
+  font: 14px/1.5 var(--fontFamilyBase);
+}
+
+.app-drawer-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+@media (min-width: 701px) and (max-width: 1000px) {
+  .app-sidebar {
+    width: 76px;
+    padding: 22px 12px 14px;
+  }
+
+  .app-sidebar .app-brand,
+  .app-sidebar .app-nav-item {
+    justify-content: center;
+    padding-inline: 0;
+  }
+
+  .app-sidebar .app-brand span,
+  .app-sidebar .app-nav-item span,
+  .app-sidebar .app-nav h2 {
+    display: none;
+  }
+
+  .app-sidebar .app-nav section + section {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--colorNeutralStroke2);
+  }
+}
+
+@media (max-width: 700px) {
+  .app-shell {
+    flex-direction: column;
+  }
+
+  .app-sidebar {
+    display: none;
+  }
+
+  .app-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px 16px;
+    background: var(--colorNeutralBackground1);
+    border-bottom: 1px solid var(--colorNeutralStroke2);
+  }
+
+  .app-brand {
+    font-size: 16px;
+    padding-left: 0;
+    gap: 10px;
+  }
+
+  .app-brand img {
+    width: 32px;
+    height: 32px;
+  }
+
+  .app-brand strong {
+    font-size: 21px;
+  }
+
+  .app-page {
+    padding: 22px 16px 32px;
+  }
+}

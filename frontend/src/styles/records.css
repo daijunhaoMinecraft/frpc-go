@@ -1,0 +1,140 @@
+.records-page {
+  display: grid;
+  gap: 16px;
+}
+
+.record-groups {
+  display: grid;
+  gap: 16px;
+}
+
+.record-group {
+  overflow: hidden;
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 14px;
+  box-shadow: 0 2px 5px #1e335006;
+}
+
+.record-group-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 14px 18px;
+  background: var(--colorNeutralBackground2);
+  border-bottom: 1px solid var(--colorNeutralStroke3);
+}
+
+.record-domain {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.record-domain h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.record-domain-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.record-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+}
+
+.record-row:not(:last-child) {
+  border-bottom: 1px solid var(--colorNeutralStroke3);
+}
+
+.record-row:hover {
+  background: var(--colorNeutralBackground2);
+}
+
+.record-main {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.record-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  min-width: 0;
+}
+
+.record-name,
+.record-content {
+  font-family: ui-monospace, Consolas, 'Cascadia Mono', monospace;
+  overflow-wrap: anywhere;
+}
+
+.record-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.record-content {
+  color: var(--colorNeutralForeground2);
+  font-size: 12px;
+}
+
+.record-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.record-action-wrap {
+  display: inline-flex;
+}
+
+.record-empty,
+.record-center {
+  padding: 18px;
+  color: var(--colorNeutralForeground3);
+  font-size: 13px;
+}
+
+.record-center {
+  display: flex;
+  justify-content: center;
+}
+
+.record-form .record-value-field {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 560px) {
+  .record-group-header,
+  .record-row {
+    padding-inline: 14px;
+  }
+  .record-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .record-actions {
+    justify-content: flex-end;
+  }
+}

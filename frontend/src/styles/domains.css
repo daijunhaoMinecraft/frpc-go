@@ -1,0 +1,300 @@
+.domains-page,
+.dns-form,
+.dns-form section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+
+.dns-start,
+.dns-card {
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 14px;
+  box-shadow: 0 2px 5px #1e335006;
+}
+
+.dns-start {
+  padding: clamp(18px, 2.3vw, 32px);
+}
+
+.dns-start h2,
+.dns-card h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.dns-start p {
+  color: var(--colorNeutralForeground2);
+  margin: 6px 0 24px;
+  line-height: 1.6;
+}
+
+.dns-picker,
+.dns-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 248px), 1fr));
+  gap: 14px;
+}
+
+.dns-picker button,
+.dns-card header,
+.dns-provider-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+
+.dns-picker button {
+  border-radius: 12px;
+  border: 1px solid var(--colorNeutralStroke2);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: var(--colorNeutralBackground1);
+  padding: 19px 16px;
+  cursor: pointer;
+  transition: border-color .14s, background .14s;
+}
+
+.dns-picker button > svg {
+  color: var(--colorNeutralForeground3);
+  font-size: 18px;
+}
+
+.dns-picker button:hover,
+.dns-picker button:focus-visible {
+  border-color: var(--colorBrandStroke1);
+  background: var(--colorNeutralBackground2);
+}
+
+.dns-mark {
+  --accent: #3c85ec;
+  display: grid;
+  place-items: center;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--colorNeutralBackground1));
+  font-size: 26px;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.dns-mark[data-kind='cloudflare'] { --accent: #ed8c0c; }
+.dns-mark[data-kind='aliyun'] { --accent: #fa6125; }
+.dns-mark[data-kind='huawei'] { --accent: #e54a64; }
+.dns-mark[data-kind='dnspod'] { --accent: #10a48c; }
+.dns-mark[data-kind='esa'] { --accent: #8b69ed; }
+
+.dns-identity {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.dns-identity strong {
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: 600;
+}
+
+.dns-identity > span,
+.dns-card dt,
+.dns-note {
+  color: var(--colorNeutralForeground3);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.dns-cards {
+  gap: 18px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 400px), 1fr));
+  align-items: start;
+}
+
+.dns-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding: 22px 22px 14px;
+}
+
+.dns-card dl {
+  margin: 0;
+  display: grid;
+  gap: 10px;
+}
+
+.dns-card dl > div,
+.dns-card footer,
+.dns-credential-actions,
+.dns-switches {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.dns-card dt {
+  flex-shrink: 0;
+}
+
+.dns-card dd {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 4px;
+  overflow-wrap: anywhere;
+  margin: 0;
+  color: var(--colorNeutralForeground2);
+  font-size: 13px;
+}
+
+.dns-tunnel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  color: var(--colorBrandForeground1);
+  background: var(--colorBrandBackground2);
+  border-radius: 6px;
+}
+
+.dns-card footer {
+  padding-top: 12px;
+  border-top: 1px solid var(--colorNeutralStroke2);
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.dns-card footer .fui-Button:first-child,
+.dns-dialog .fui-DialogActions .fui-Button:first-child {
+  color: var(--colorBrandForeground1);
+  margin-right: auto;
+}
+
+.dns-report {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: var(--colorNeutralBackground2);
+  overflow-wrap: anywhere;
+}
+
+.dns-report summary {
+  cursor: pointer;
+}
+
+.dns-report summary .dns-note {
+  margin-left: 8px;
+}
+
+.dns-report[open] summary {
+  margin-bottom: 12px;
+}
+
+.fui-DialogSurface.dns-dialog {
+  --dns-pad: clamp(16px, 3vw, 26px);
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+  max-width: none;
+  width: min(630px, 100vw - 24px);
+  max-height: none;
+}
+
+.dns-dialog .fui-DialogBody {
+  max-height: calc(100dvh - 28px);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+}
+
+.dns-dialog .fui-DialogTitle {
+  padding: 22px var(--dns-pad) 14px;
+}
+
+.dns-dialog .fui-DialogTitle__action {
+  margin: 18px var(--dns-pad) 10px 0;
+}
+
+.dns-dialog .fui-DialogContent {
+  min-height: 0;
+  margin: 0;
+  padding: 6px var(--dns-pad) 22px;
+  overscroll-behavior: contain;
+}
+
+.dns-provider-heading {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--colorNeutralBackground2);
+}
+
+.dns-form h3 {
+  font-size: 15px;
+  margin: 0;
+  line-height: 24px;
+}
+
+.dns-form section { gap: 9px; }
+
+.dns-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 214px), 1fr));
+  gap: 12px;
+}
+
+.dns-fields .fui-Input,
+.dns-fields .fui-Field,
+.dns-form .fui-Select {
+  min-width: 0;
+}
+
+.dns-fields .fui-Input,
+.dns-form .fui-Select select {
+  min-height: 36px;
+}
+
+.dns-switches {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 0 18px;
+  margin-left: -8px;
+}
+
+.dns-dialog .fui-DialogActions {
+  grid-column: 1/-1;
+  justify-self: stretch;
+  align-items: center;
+  justify-content: flex-end;
+  flex-direction: row;
+  flex-wrap: wrap;
+  padding: 14px var(--dns-pad);
+  border-top: 1px solid var(--colorNeutralStroke2);
+}
+
+.dns-dialog .fui-DialogActions button {
+  min-width: 68px;
+  min-height: 36px;
+}
+
+@media (max-width: 520px) {
+  .dns-picker { grid-template-columns: minmax(0,1fr); gap: 10px; }
+  .dns-picker button { padding: 12px; }
+  .dns-card { padding: 16px 14px 12px; }
+  .dns-card header { gap: 9px; }
+  .dns-card h2 { font-size: 16px; }
+  .dns-identity > span { font-size: 12px; }
+  .dns-provider-heading { gap: 8px; padding: 10px; }
+  .dns-mark { width: 36px; height: 36px; font-size: 22px; }
+  .dns-dialog .fui-DialogActions button { flex: 0 0 auto; min-width: 52px; padding-inline: 8px; }
+  .dns-form { gap: 16px; }
+}

@@ -1,0 +1,145 @@
+.fui-DialogSurface.rule-dialog {
+  --rule-padding: clamp(16px, 4vw, 28px);
+  width: min(564px, 100vw - 24px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border-radius: 16px;
+  overflow: hidden;
+}
+
+.rule-dialog .fui-DialogBody {
+  max-height: calc(100dvh - 28px);
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0;
+}
+
+.rule-dialog .fui-DialogTitle {
+  padding: 22px var(--rule-padding) 12px;
+}
+
+.rule-dialog .fui-DialogTitle__action {
+  margin: 18px var(--rule-padding) 8px 0;
+}
+
+.rule-dialog .fui-DialogContent {
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 22px;
+  padding: 10px var(--rule-padding) 26px;
+  min-height: 0;
+  overscroll-behavior: contain;
+}
+
+.rule-dialog .fui-DialogActions {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  flex-direction: row;
+  justify-content: flex-end;
+  padding: 16px var(--rule-padding);
+  border-top: 1px solid var(--colorNeutralStroke2);
+}
+
+.rule-dialog .fui-DialogActions button,
+.rule-dialog .fui-Field .fui-Input {
+  min-height: 38px;
+}
+
+.rule-dialog .fui-Field,
+.rule-dialog fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+
+.rule-dialog .rule-ping-field {
+  max-width: 280px;
+}
+
+.rule-dialog .fui-Field > label,
+.rule-dialog legend {
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 20px;
+  padding: 0 0 9px;
+}
+
+.rule-dialog .rule-selection,
+.rule-strategies label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px 10px;
+  padding: 14px;
+  font: inherit;
+  color: var(--colorNeutralForeground1);
+  cursor: pointer;
+  text-align: left;
+  border-radius: 10px;
+  border: 1px solid var(--colorNeutralStroke1);
+  background: var(--colorNeutralBackground1);
+}
+
+.rule-selection svg,
+.rule-strategies svg {
+  color: var(--colorBrandForeground1);
+  font-size: 22px;
+}
+
+.rule-selection svg:last-child {
+  color: var(--colorNeutralForeground3);
+  font-size: 18px;
+}
+
+.rule-selection-summary {
+  display: grid;
+  gap: 3px;
+}
+
+.rule-selection-summary span {
+  color: var(--colorNeutralForeground3);
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.rule-strategies {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.rule-strategies input {
+  accent-color: var(--colorBrandBackground);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+
+.rule-strategies span {
+  grid-column: 1 / -1;
+  color: var(--colorNeutralForeground2);
+  font-size: 13px;
+}
+
+.rule-dialog .rule-selection:hover,
+.rule-strategies label:hover,
+.rule-strategies label:has(:checked) {
+  border-color: var(--colorBrandStroke1);
+  color: var(--colorBrandForeground1);
+}
+
+.rule-strategies label:has(:checked) {
+  background: var(--colorBrandBackground2);
+}
+
+@media (max-width: 460px) {
+  .rule-strategies { grid-template-columns: minmax(0, 1fr); }
+  .rule-strategies label { padding: 10px 12px; gap: 4px 8px; }
+  .rule-dialog .fui-DialogContent { gap: 16px; }
+  .rule-dialog .fui-DialogActions { padding-block: 12px; }
+}
