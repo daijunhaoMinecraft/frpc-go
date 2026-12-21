@@ -14,6 +14,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -21,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"frpc-go/internal/model"
 	"frpc-go/internal/provider"
 )
 
@@ -47,6 +49,35 @@ type Release struct {
 	Size     int64
 }
 
+type ReleaseResolver func(context.Context, string, string) (Release, error)
+
+// WithDownloadSettings 仅替换发布包地址，版本查询和服务商返回的校验值保持原样。
+func WithDownloadSettings(resolve ReleaseResolver, settings func() model.Settings) ReleaseResolver {
+	return func(ctx context.Context, goos, goarch string) (Release, error) {
+		release, err := resolve(ctx, goos, goarch)
+		if err != nil {
+			return release, err
+		}
+		config := settings()
+		if config.GitHubDownloadMode != "mirror" || config.GitHubDownloadSource == "" {
+			return release, nil
+		}
+		release.URLs = append([]string(nil), release.URLs...)
+		for i, source := range release.URLs {
+			u, err := url.Parse(source)
+			if err != nil || u.Scheme != "https" || u.User != nil {
+				continue
+			}
+			host := strings.ToLower(u.Hostname())
+			if host == "github.com" || strings.HasSuffix(host, ".github.com") ||
+				host == "githubusercontent.com" || strings.HasSuffix(host, ".githubusercontent.com") {
+				release.URLs[i] = strings.TrimRight(config.GitHubDownloadSource, "/") + "/" + source
+			}
+		}
+		return release, nil
+	}
+}
+
 type Runtime struct {
 	dataDir      string
 	binaryName   string
@@ -54,7 +85,7 @@ type Runtime struct {
 	manifestPath string
 	userAgent    string
 	supported    bool
-	resolve      func(context.Context, string, string) (Release, error)
+	resolve      ReleaseResolver
 	logger       *log.Logger
 
 	mu       sync.RWMutex
@@ -66,7 +97,7 @@ type Runtime struct {
 	installMu sync.Mutex
 }
 
-func NewRuntime(dataDir, userAgent string, supported bool, resolve func(context.Context, string, string) (Release, error), logger *log.Logger) *Runtime {
+func NewRuntime(dataDir, userAgent string, supported bool, resolve ReleaseResolver, logger *log.Logger) *Runtime {
 	binaryName := "frpc"
 	if runtime.GOOS == "windows" {
 		binaryName = "frpc.exe"

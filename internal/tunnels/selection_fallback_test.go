@@ -87,12 +87,36 @@ func TestRankCandidateGroupsStrategyPreference(t *testing.T) {
 		t.Fatalf("超出阈值应选择最低中位数节点，实际首组 = %q", far[0].key)
 	}
 
-	availability, err := rankCandidateGroups(tunnel, model.RuleStrategyAvailability, farCandidates)
-	if err != nil {
-		t.Fatal(err)
+}
+
+func TestRandomCandidateGroupsKeepPhysicalNodeGrouping(t *testing.T) {
+	candidates := []*candidate{
+		testCandidate("acc-a", "node-1"),
+		testCandidate("acc-b", "node-1"),
+		testCandidate("acc-a", "node-2"),
+		testCandidate("acc-b", "node-2"),
+		testCandidate("acc-a", "node-3"),
 	}
-	if availability[0].key != "fake\x00node-1" {
-		t.Fatalf("可用性策略应保留当前节点，实际首组 = %q", availability[0].key)
+	for attempt := 0; attempt < 20; attempt++ {
+		groups, err := randomCandidateGroups(candidates)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(groups) != 3 {
+			t.Fatalf("groups = %d, want 3", len(groups))
+		}
+		seen := map[string]bool{}
+		for _, group := range groups {
+			if seen[group.key] {
+				t.Fatalf("duplicate physical node group %q", group.key)
+			}
+			seen[group.key] = true
+			if group.key == "fake\x00node-1" || group.key == "fake\x00node-2" {
+				if len(group.candidates) != 2 {
+					t.Fatalf("physical node %q accounts = %d, want 2", group.key, len(group.candidates))
+				}
+			}
+		}
 	}
 }
 
@@ -791,6 +815,15 @@ func TestStartNodeFollowGroupWhileTargetRunning(t *testing.T) {
 	startedTarget, _ := service.Get(target.ID)
 	if startedTarget.Status != "running" || startedTarget.RemotePort != 25000 {
 		t.Fatalf("目标 TCP 应保持运行与原端口: %+v", startedTarget)
+	}
+
+	for _, reselect := range []bool{false, true} {
+		restarted, err := service.Restart(t.Context(), follower.ID, reselect)
+		leader, _ := service.Get(target.ID)
+		if err != nil || restarted.Status != "running" || restarted.RemotePort != 25001 ||
+			leader.Status != "running" || leader.RemotePort != 25000 || data.ActiveTunnelID() != target.ID {
+			t.Fatalf("从跟随成员重启后应保持组长和组员配置，重新优选=%t，组长=%+v，组员=%+v，错误=%v", reselect, leader, restarted, err)
+		}
 	}
 
 	stopped, err := service.Stop(follower.ID)

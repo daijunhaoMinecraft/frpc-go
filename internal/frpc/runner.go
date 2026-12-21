@@ -191,6 +191,9 @@ func (r *Runner) scanPipe(reader io.Reader, stream, secret string, options provi
 		if confirmed && options.OnReady != nil {
 			go options.OnReady()
 		}
+		if options.OnOutput != nil {
+			options.OnOutput(line)
+		}
 	}
 	if err := scanner.Err(); err != nil {
 		r.appendSystemLog("读取 frpc 输出失败: " + err.Error())

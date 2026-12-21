@@ -1,28 +1,42 @@
 package model
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"frpc-go/internal/schedule"
 )
 
 type Settings struct {
-	Theme                string `json:"theme,omitempty"`
-	StartupPattern       string `json:"startupPattern"`
-	TrafficThresholdMiB  int64  `json:"trafficThresholdMiB"`
-	ServerChanEnabled    bool   `json:"serverChanEnabled"`
-	ServerChanConfigured bool   `json:"serverChanConfigured"`
+	GitHubDownloadMode      string `json:"githubDownloadMode"`
+	GitHubDownloadSource    string `json:"githubDownloadSource"`
+	PreferPremiumNodes      bool   `json:"preferPremiumNodes"`
+	Theme                   string `json:"theme,omitempty"`
+	StartupPattern          string `json:"startupPattern"`
+	TrafficThresholdMiB     int64  `json:"trafficThresholdMiB"`
+	DNSCheckServer          string `json:"dnsCheckServer"`
+	DNSCheckIntervalSeconds int    `json:"dnsCheckIntervalSeconds"`
+	ServerChanEnabled       bool   `json:"serverChanEnabled"`
+	ServerChanConfigured    bool   `json:"serverChanConfigured"`
 }
 
 type UpdateSettingsRequest struct {
-	Theme               *string `json:"theme"`
-	StartupPattern      *string `json:"startupPattern"`
-	TrafficThresholdMiB *int64  `json:"trafficThresholdMiB"`
-	ServerChanEnabled   *bool   `json:"serverChanEnabled"`
-	ServerChanSendKey   *string `json:"serverChanSendKey"`
+	GitHubDownloadMode      *string `json:"githubDownloadMode"`
+	GitHubDownloadSource    *string `json:"githubDownloadSource"`
+	PreferPremiumNodes      *bool   `json:"preferPremiumNodes"`
+	Theme                   *string `json:"theme"`
+	StartupPattern          *string `json:"startupPattern"`
+	TrafficThresholdMiB     *int64  `json:"trafficThresholdMiB"`
+	DNSCheckServer          *string `json:"dnsCheckServer"`
+	DNSCheckIntervalSeconds *int    `json:"dnsCheckIntervalSeconds"`
+	ServerChanEnabled       *bool   `json:"serverChanEnabled"`
+	ServerChanSendKey       *string `json:"serverChanSendKey"`
 }
 
-const DefaultStartupPattern = `(?i)(?:^|[\s\]】:：])(?:启动成功|隧道启动成功|代理启动成功)|\b(?:start proxy success(?:fully)?|proxy started successfully|successfully start(?:ed)? proxy)\b`
+// DefaultStartupPattern 识别 OpenFrp、SakuraFrp 与 LoliaFrp 的隧道启动成功日志。
+// LoliaFRP-CLI 的中文输出顺序为「成功启动隧道」，与其他客户端的「启动成功」不同。
+const DefaultStartupPattern = `(?i)(?:^|[\s\]】:：])(?:启动成功|成功启动隧道|隧道启动成功|代理启动成功)|\b(?:start proxy success(?:fully)?|proxy started successfully|successfully start(?:ed)? proxy)\b`
 
 // ProviderLimit 是账户摘要里的一项配额，例如带宽限速或隧道数量。
 // Value 保留服务商给出的数值与单位，前端只负责展示。
@@ -96,18 +110,102 @@ type UpdateDomainRequest struct {
 	DNSProxied       *bool   `json:"dnsProxied"`
 }
 
-// 规则支持的节点检测方式。
+// 规则支持的节点选择方式。
 const (
-	RuleStrategyAvailability = "availability"
-	RuleStrategySpeed        = "speed"
+	RuleStrategyRandom = "random"
+	RuleStrategySpeed  = "speed"
+
+	RuleSpeedProbeTCPing  = "tcping"
+	RuleSpeedProbePing    = "ping"
+	DefaultRuleSpeedProbe = RuleSpeedProbeTCPing
 
 	DefaultRulePingCount = 3
 	MinRulePingCount     = 1
 	MaxRulePingCount     = 10
+
+	DefaultRuleCron          = "0 0 5 * * *"
+	DefaultLivenessCheckCron = "@every 1m"
 )
+
+// 服务状态中隧道测活与运行状态的分类。
+const (
+	MonitorStatusReachable   = "reachable"
+	MonitorStatusUnreachable = "unreachable"
+	MonitorStatusPending     = "pending"
+	MonitorStatusNotRunning  = "not_running"
+	MonitorStatusStarting    = "starting"
+	MonitorStatusNotDeployed = "not_deployed"
+	MonitorStatusRunning     = "running"
+	MonitorStatusUnprobeable = "unprobeable"
+)
+
+// ServiceCheck 是一次隧道 TCPing 测活记录。
+type ServiceCheck struct {
+	Time      time.Time `json:"time"`
+	Up        bool      `json:"up"`
+	LatencyMs *int      `json:"latencyMs,omitempty"`
+	Error     string    `json:"error,omitempty"`
+}
+
+// ServiceDNSCheck 只反映域名解析是否已生效，不参与 TCPing 可用率或自动切换。
+type ServiceDNSCheck struct {
+	Hostname  string    `json:"hostname"`
+	Target    string    `json:"target,omitempty"`
+	Server    string    `json:"server"`
+	Proxied   bool      `json:"proxied,omitempty"`
+	CheckedAt time.Time `json:"checkedAt,omitzero"`
+	Synced    bool      `json:"synced"`
+	Message   string    `json:"message,omitempty"`
+	// 节点地址不可见时，仅在本次部署内复用上一次成功解析的 IP。
+	ResolvedIP string `json:"-"`
+}
+
+// ServiceTunnelMonitor 是「服务状态」页展示的一条隧道测活与运行状态。
+type ServiceTunnelMonitor struct {
+	TunnelID         string           `json:"tunnelId"`
+	TunnelName       string           `json:"tunnelName"`
+	Protocol         string           `json:"protocol"`
+	ProviderID       string           `json:"providerId,omitempty"`
+	ProviderName     string           `json:"providerName,omitempty"`
+	NodeName         string           `json:"nodeName,omitempty"`
+	RemoteAddress    string           `json:"remoteAddress,omitempty"`
+	ProbeAddress     string           `json:"probeAddress,omitempty"`
+	DNSCheck         *ServiceDNSCheck `json:"dnsCheck,omitempty"`
+	RuleID           string           `json:"ruleId,omitempty"`
+	RuleName         string           `json:"ruleName,omitempty"`
+	IntervalCron     string           `json:"intervalCron"`
+	LivenessTrigger  bool             `json:"livenessTrigger,omitempty"`
+	Status           string           `json:"status"`
+	StatusMessage    string           `json:"statusMessage,omitempty"`
+	ProbingSupported bool             `json:"probingSupported"`
+	LatencyMs        *int             `json:"latencyMs,omitempty"`
+	AverageLatencyMs *int             `json:"averageLatencyMs,omitempty"`
+	LastCheckedAt    *time.Time       `json:"lastCheckedAt,omitempty"`
+	LastError        string           `json:"lastError,omitempty"`
+	UptimePercent    float64          `json:"uptimePercent"`
+	Checks           []ServiceCheck   `json:"checks"`
+}
+
+// ServiceStatus 是 GET /api/service-status 的响应。
+type ServiceStatus struct {
+	UpdatedAt               time.Time              `json:"updatedAt"`
+	DNSCheckIntervalSeconds int                    `json:"dnsCheckIntervalSeconds"`
+	Monitors                []ServiceTunnelMonitor `json:"monitors"`
+	Total                   int                    `json:"total"`
+	Reachable               int                    `json:"reachable"`
+	Unreachable             int                    `json:"unreachable"`
+	Pending                 int                    `json:"pending"`
+	UptimePercent           float64                `json:"uptimePercent"`
+}
+
+// ServiceTunnelMonitorKey 唯一标识一条隧道的测活历史。
+func ServiceTunnelMonitorKey(tunnelID string) string {
+	return "tunnel|" + tunnelID
+}
 
 // RuleNode 是规则节点池中的一项。节点 ID 使用字符串，兼容不同服务商。
 type RuleNode struct {
+	ProviderKind string `json:"providerKind,omitempty"`
 	ProviderID   string `json:"providerId"`
 	ProviderName string `json:"providerName"`
 	NodeID       string `json:"nodeId"`
@@ -117,32 +215,44 @@ type RuleNode struct {
 }
 
 // RuleNodeSelector 描述自动刷新节点池时使用的条件。
-// Regions 与 Pattern 至少填写一项；同时填写时节点需同时满足地区和名称正则。
+// 账户、地区和正则至少选择一种；同时填写的条件都必须满足。
 type RuleNodeSelector struct {
-	Pattern    string   `json:"pattern"`
-	Regions    []string `json:"regions,omitempty"`
-	ProviderID string   `json:"providerId,omitempty"`
-	OnlineOnly bool     `json:"onlineOnly,omitempty"`
+	ProviderIDs []string `json:"providerIds,omitempty"`
+	Pattern     string   `json:"pattern"`
+	Regions     []string `json:"regions,omitempty"`
+	ProviderID  string   `json:"providerId,omitempty"`
+	OnlineOnly  bool     `json:"onlineOnly,omitempty"`
 	// TitlePattern 按节点标题（服务商给出的 comments/标题）过滤，空值不限。
 	TitlePattern string `json:"titlePattern,omitempty"`
 	// DescriptionPattern 按节点简介（description）过滤，空值不限。
 	DescriptionPattern string `json:"descriptionPattern,omitempty"`
 }
 
+// ProviderIDs 优先，兼容旧规则的单账户 providerId。
+func (s RuleNodeSelector) IncludesProvider(id string) bool {
+	if len(s.ProviderIDs) != 0 {
+		return slices.Contains(s.ProviderIDs, id)
+	}
+	return s.ProviderID == "" || s.ProviderID == id
+}
+
 // 优选过程中节点被排除的原因。
 const (
-	ExcludeProtocol     = "protocol"      // 不支持隧道协议
-	ExcludePortRange    = "port_range"    // 固定公网端口不在节点允许范围
-	ExcludePortBusy     = "port_busy"     // 固定公网端口已被其他隧道占用
-	ExcludeOffline      = "offline"       // 离线或满载
-	ExcludeDNSTarget    = "dns_target"    // 没有公开的 DNS 目标
-	ExcludeUnreachable  = "unreachable"   // TCP 探测全部失败
-	ExcludeCreateFailed = "create_failed" // 远端隧道创建失败
+	ExcludeProtocol       = "protocol"        // 不支持隧道协议
+	ExcludePortRange      = "port_range"      // 固定公网端口不在节点允许范围
+	ExcludePortBusy       = "port_busy"       // 固定公网端口已被其他隧道占用
+	ExcludeOffline        = "offline"         // 离线或满载
+	ExcludeDNSTarget      = "dns_target"      // 没有公开的 DNS 目标
+	ExcludeUnreachable    = "unreachable"     // TCP 探测全部失败
+	ExcludeCreateFailed   = "create_failed"   // 远端隧道创建失败
+	ExcludeLivenessFailed = "liveness_failed" // 存活检测失败
 )
 
 // SelectionProbe 是某个候选节点在一次优选中的测试结果。
 // LatenciesMs 按测试轮次排列，-1 表示该轮超时或失败。
 type SelectionProbe struct {
+	ProviderKind  string `json:"providerKind,omitempty"`
+	Premium       bool   `json:"premium,omitempty"`
 	ProviderID    string `json:"providerId"`
 	ProviderName  string `json:"providerName"`
 	NodeID        string `json:"nodeId"`
@@ -162,6 +272,7 @@ type SelectionRecord struct {
 	RuleID       string           `json:"ruleId,omitempty"`
 	RuleName     string           `json:"ruleName,omitempty"`
 	Strategy     string           `json:"strategy"`
+	SpeedProbe   string           `json:"speedProbe,omitempty"`
 	Rounds       int              `json:"rounds"`
 	Probes       []SelectionProbe `json:"probes"`
 	ChosenNodeID string           `json:"chosenNodeId,omitempty"`
@@ -180,6 +291,7 @@ type SelectionSummary struct {
 	RuleID       string    `json:"ruleId,omitempty"`
 	RuleName     string    `json:"ruleName,omitempty"`
 	Strategy     string    `json:"strategy"`
+	SpeedProbe   string    `json:"speedProbe,omitempty"`
 	Rounds       int       `json:"rounds"`
 	ProbeCount   int       `json:"probeCount"`
 	ChosenNodeID string    `json:"chosenNodeId,omitempty"`
@@ -247,12 +359,20 @@ type UpdateNotificationChannelRequest struct {
 type Rule struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-	// Cron 是检测计划（6 段，含秒，或 @every 等描述符）。自动匹配规则每次检测前刷新节点池。
+	// ScheduleEnabled 控制是否启用定时触发重新优选。
+	ScheduleEnabled bool `json:"scheduleEnabled"`
+	// Cron 是定时触发计划（6 段，含秒，或 @every 等描述符）。
 	Cron string `json:"cron"`
 	// IntervalHours 仅用于读取旧数据，加载时转换为 Cron 后清零。
-	IntervalHours int    `json:"intervalHours,omitempty"`
-	Strategy      string `json:"strategy"`
-	// PingCount 是每次优选对每个候选节点执行的 TCP 探测轮数。
+	IntervalHours int `json:"intervalHours,omitempty"`
+	// LivenessEnabled 控制是否开启存活检测并在失败时自动重新优选（排除当前节点）。
+	LivenessEnabled bool `json:"livenessEnabled"`
+	// LivenessCron 是存活检测间隔计划（如 @every 1m）。
+	LivenessCron string `json:"livenessCron,omitempty"`
+	Strategy     string `json:"strategy"`
+	// SpeedProbe 是连接速度选择的探测方式：tcping（默认）或 ping。
+	SpeedProbe string `json:"speedProbe"`
+	// PingCount 是每次优选对每个候选节点执行的 TCPing（TCP 连接探测）轮数。
 	PingCount        int               `json:"pingCount"`
 	Nodes            []RuleNode        `json:"nodes"`
 	NodeSelector     *RuleNodeSelector `json:"nodeSelector,omitempty"`
@@ -269,7 +389,18 @@ func (r Rule) EffectivePingCount() int {
 	return r.PingCount
 }
 
+// EffectiveSpeedProbe 返回速度选择实际使用的探测方式，缺省或非法值按 tcping 处理。
+func (r Rule) EffectiveSpeedProbe() string {
+	if strings.EqualFold(strings.TrimSpace(r.SpeedProbe), RuleSpeedProbePing) {
+		return RuleSpeedProbePing
+	}
+	return RuleSpeedProbeTCPing
+}
+
 func (r Rule) Plan() schedule.Plan {
+	if !r.ScheduleEnabled || strings.TrimSpace(r.Cron) == "" {
+		return schedule.Plan{}
+	}
 	start := r.CreatedAt
 	if r.UpdatedAt != nil {
 		start = *r.UpdatedAt
@@ -277,14 +408,42 @@ func (r Rule) Plan() schedule.Plan {
 	return schedule.Plan{Cron: r.Cron, Start: start}
 }
 
+// LivenessPlan 返回存活检测的调度计划；未启用或计划为空时返回零值。
+func (r Rule) LivenessPlan() schedule.Plan {
+	if !r.LivenessEnabled || strings.TrimSpace(r.LivenessCron) == "" {
+		return schedule.Plan{}
+	}
+	start := r.CreatedAt
+	if r.UpdatedAt != nil {
+		start = *r.UpdatedAt
+	}
+	return schedule.Plan{Cron: r.LivenessCron, Start: start}
+}
+
+// RefreshPlan 返回自动匹配规则更新候选节点池的计划；关闭定时触发时回退为每 6 小时刷新一次。
+func (r Rule) RefreshPlan() schedule.Plan {
+	if r.ScheduleEnabled && strings.TrimSpace(r.Cron) != "" {
+		return r.Plan()
+	}
+	start := r.CreatedAt
+	if r.UpdatedAt != nil {
+		start = *r.UpdatedAt
+	}
+	return schedule.Plan{Cron: "@every 6h", Start: start}
+}
+
 // CreateRuleRequest 是 POST /api/rules 的请求体。
 type CreateRuleRequest struct {
-	Name         string            `json:"name"`
-	Cron         string            `json:"cron"`
-	Strategy     string            `json:"strategy"`
-	PingCount    int               `json:"pingCount"`
-	Nodes        []RuleNode        `json:"nodes"`
-	NodeSelector *RuleNodeSelector `json:"nodeSelector,omitempty"`
+	Name            string            `json:"name"`
+	ScheduleEnabled *bool             `json:"scheduleEnabled,omitempty"`
+	Cron            string            `json:"cron"`
+	LivenessEnabled *bool             `json:"livenessEnabled,omitempty"`
+	LivenessCron    string            `json:"livenessCron,omitempty"`
+	Strategy        string            `json:"strategy"`
+	SpeedProbe      string            `json:"speedProbe"`
+	PingCount       int               `json:"pingCount"`
+	Nodes           []RuleNode        `json:"nodes"`
+	NodeSelector    *RuleNodeSelector `json:"nodeSelector,omitempty"`
 }
 
 // UpdateRuleRequest 是 PUT /api/rules/:id 的请求体，字段与创建一致（整体替换）。
@@ -337,16 +496,22 @@ type Tunnel struct {
 	ProviderName    string        `json:"providerName,omitempty"`
 	NodeID          string        `json:"nodeId,omitempty"`
 	NodeName        string        `json:"nodeName,omitempty"`
-	RemoteID        string        `json:"remoteId,omitempty"`
-	RemoteName      string        `json:"remoteName,omitempty"`
-	RemoteAddress   string        `json:"remoteAddress,omitempty"`
-	LastError       string        `json:"lastError,omitempty"`
-	AutoStart       bool          `json:"autoStart"`
-	CreatedAt       time.Time     `json:"createdAt"`
+	// NodeHostname 缓存部署时的节点地址，HTTP/HTTPS 测活可直接连接此地址。
+	NodeHostname  string `json:"nodeHostname,omitempty"`
+	RemoteID      string `json:"remoteId,omitempty"`
+	RemoteName    string `json:"remoteName,omitempty"`
+	RemoteAddress string `json:"remoteAddress,omitempty"`
+	LastError     string `json:"lastError,omitempty"`
+	// AutoStart 是用户保存的「程序启动时自动启动」偏好。
+	AutoStart bool `json:"autoStart"`
+	// Recovering 是运行时状态：当前隧道是否为等待恢复的活动隧道。
+	Recovering bool      `json:"recovering,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
 }
 
 // CreateTunnelRequest 是 POST /api/tunnels 的请求体。
 type CreateTunnelRequest struct {
+	RuleIDProvided  bool          `json:"-"` // PUT 省略 ruleId 时保留原绑定，显式空字符串解除绑定。
 	Name            string        `json:"name"`
 	Description     string        `json:"description"`
 	Protocol        string        `json:"protocol"`
@@ -367,6 +532,7 @@ type CreateTunnelRequest struct {
 	DomainName      string        `json:"domainName"`
 	ProxyProtocol   bool          `json:"proxyProtocol"`
 	Options         TunnelOptions `json:"options"`
+	AutoStart       *bool         `json:"autoStart,omitempty"`
 }
 
 const (

@@ -29,11 +29,13 @@ type Service struct {
 	providers *provider.Manager
 	logger    *log.Logger
 
-	mu                      sync.Mutex
-	plan                    schedule.Plan
-	nextCheck               time.Time
-	recoverAfter            time.Time
-	suppressSelectionNotify bool
+	mu               sync.Mutex
+	progress         selectionProgress
+	plan             schedule.Plan
+	nextCheck        time.Time
+	recoverAfter     time.Time
+	recheckNow       bool
+	trafficSelection *model.SelectionRecord // 流量切换只发一次通知，并记录推送结果。
 }
 
 func New(data *store.Store, providers *provider.Manager, logger *log.Logger) *Service {
@@ -66,8 +68,23 @@ func (s *Service) AssignRule(id, ruleID string) (model.Tunnel, error) {
 		return tunnel, err
 	}
 	if s.store.ActiveTunnelID() == id {
+		s.recheckNow = true
 		s.nextCheck = time.Time{}
 		s.recoverAfter = time.Time{}
+	}
+	return withProcessStatus(tunnel, s.providers.ProcessStatus(), s.store.ActiveTunnelID()), nil
+}
+
+// SetAutoStart 保存隧道是否在程序启动时自动启动；不改变当前运行状态或恢复意图。
+func (s *Service) SetAutoStart(id string, enabled bool) (model.Tunnel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.store.TunnelByID(id); !ok {
+		return model.Tunnel{}, &store.NotFoundError{Message: "穿透不存在"}
+	}
+	tunnel, err := s.store.SetTunnelAutoStart(id, enabled)
+	if err != nil {
+		return tunnel, err
 	}
 	return withProcessStatus(tunnel, s.providers.ProcessStatus(), s.store.ActiveTunnelID()), nil
 }
@@ -81,12 +98,22 @@ func (s *Service) Update(ctx context.Context, id string, req model.EditTunnelReq
 	if !exists {
 		return model.Tunnel{}, &store.NotFoundError{Message: "隧道不存在"}
 	}
-	if _, err := s.store.ValidateTunnelUpdate(id, req); err != nil {
+	next, err := s.store.ValidateTunnelUpdate(id, req)
+	if err != nil {
 		return tunnel, err
 	}
-	active := s.store.ActiveTunnelID() == id
+	activeID := s.store.ActiveTunnelID()
+	restart := activeID == id || next.Protocol == "http" || next.Protocol == "https"
+	// 编辑后需要启动时，先检查部署组冲突，避免拆掉旧隧道后才发现无法启动。
+	if restart && activeID != "" && activeID != id && activeID != tunnelFollowTargetID(next) {
+		return tunnel, &provider.ConflictError{Message: "请先停止正在运行或等待恢复的隧道"}
+	}
 	if s.providers.IsLocalTunnelRunning(id) {
 		if err := s.providers.StopTunnel(id); err != nil {
+			return tunnel, err
+		}
+	} else if tunnel.RemoteID != "" && s.providers.IsTunnelProcessRunning(tunnel.ProviderID, tunnel.RemoteID) {
+		if err := s.providers.StopTunnelProcess(tunnel.ProviderID, []string{tunnel.RemoteID}); err != nil {
 			return tunnel, err
 		}
 	}
@@ -95,15 +122,20 @@ func (s *Service) Update(ctx context.Context, id string, req model.EditTunnelReq
 			return tunnel, err
 		}
 	}
+	if !strings.EqualFold(tunnel.Hostname, next.Hostname) {
+		if err := s.removeTunnelDNS(ctx, tunnel); err != nil {
+			return tunnel, err
+		}
+	}
 	updated, err := s.store.UpdateTunnel(id, req)
 	if err != nil {
 		return tunnel, err
 	}
-	if !active {
+	if !restart {
 		return updated, nil
 	}
 	s.nextCheck, s.recoverAfter = time.Time{}, time.Time{}
-	return s.deploy(ctx, updated)
+	return s.startLocked(ctx, updated)
 }
 
 func (s *Service) UpdateDomain(id string, req model.UpdateDomainRequest) (model.Domain, error) {
@@ -116,6 +148,7 @@ func (s *Service) UpdateDomain(id string, req model.UpdateDomainRequest) (model.
 		return domain, err
 	}
 	if tunnel, ok := s.store.TunnelByID(s.store.ActiveTunnelID()); ok && tunnel.DomainID == id {
+		s.recheckNow = true
 		s.nextCheck, s.recoverAfter = time.Time{}, time.Time{}
 	}
 	return domain, nil
@@ -130,10 +163,16 @@ func (s *Service) Start(ctx context.Context, id string) (model.Tunnel, error) {
 	if !exists {
 		return tunnel, &store.NotFoundError{Message: "穿透不存在"}
 	}
-	status := s.providers.ProcessStatus()
 	if tunnel.Status == "running" || tunnel.Status == "starting" {
 		return tunnel, nil
 	}
+	return s.startLocked(ctx, tunnel)
+}
+
+// startLocked 供手动启动和编辑后的重建共用，调用方已持有 s.mu。
+func (s *Service) startLocked(ctx context.Context, tunnel model.Tunnel) (model.Tunnel, error) {
+	id := tunnel.ID
+	status := s.providers.ProcessStatus()
 	activeID := s.store.ActiveTunnelID()
 	followID := tunnelFollowTargetID(tunnel)
 	groupStart := followID != "" && (activeID == followID || activeID == id)
@@ -315,6 +354,57 @@ func normalizeTunnelIDs(ids []string) []string {
 	return result
 }
 
+// Restart 通过组长重启当前部署或重新优选，保留恢复意图和已启动的跟随成员。
+func (s *Service) Restart(ctx context.Context, id string, reselect bool) (model.Tunnel, error) {
+	if !s.mu.TryLock() {
+		return model.Tunnel{}, &provider.ConflictError{Message: "隧道正在更新，请稍后重试"}
+	}
+	defer s.mu.Unlock()
+	item, ok := s.Get(id)
+	if !ok {
+		return item, &store.NotFoundError{Message: "隧道不存在"}
+	}
+	leaderID, err := s.resolveTunnelLeader(id)
+	if err != nil {
+		return item, err
+	}
+	leader, ok := s.store.TunnelByID(leaderID)
+	if !ok || s.store.ActiveTunnelID() != leaderID || !s.providers.IsTunnelProcessRunning(item.ProviderID, item.RemoteID) {
+		return item, &provider.ConflictError{Message: "请先启动需要重启的受管隧道"}
+	}
+	if reselect {
+		if leader.EffectiveNodeMode() != model.NodeModeSchedule {
+			return item, &store.ValidationError{Message: "固定节点不支持重新优选"}
+		}
+		_, err = s.deployWithOptions(ctx, leader, nil, selectionOptions{restart: true})
+	} else {
+		pattern, compileErr := regexp.Compile(s.store.Settings().StartupPattern)
+		if compileErr != nil {
+			return item, compileErr
+		}
+		group := []model.Tunnel{leader}
+		for _, member := range s.tunnelGroup(leader) {
+			if member.ID != leaderID && s.providers.IsTunnelProcessRunning(member.ProviderID, member.RemoteID) {
+				group = append(group, member)
+			}
+		}
+		restartErr := s.providers.RestartBound(ctx, group, pattern, s.notifyReady)
+		err = restartErr
+		if restartErr != nil {
+			s.recoverAfter = time.Now().Add(retryDelay)
+		}
+		for _, member := range group {
+			member.Status, member.LastError = "running", ""
+			if restartErr != nil {
+				member.Status, member.LastError = "stopped", restartErr.Error()
+			}
+			err = errors.Join(err, s.store.SaveTunnelRuntime(member))
+		}
+	}
+	updated, _ := s.Get(id)
+	return updated, err
+}
+
 func (s *Service) Stop(id string) (model.Tunnel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -358,6 +448,7 @@ func (s *Service) stop(id string) (model.Tunnel, error) {
 				return tunnel, err
 			}
 		}
+		s.recheckNow = false
 		s.nextCheck, s.recoverAfter = time.Time{}, time.Time{}
 	}
 	if belongsToProcess || activeID == id {
@@ -365,12 +456,11 @@ func (s *Service) stop(id string) (model.Tunnel, error) {
 			if member.ID == id {
 				continue
 			}
-			member.Status, member.LastError, member.AutoStart = "stopped", "", false
+			member.Status, member.LastError = "stopped", ""
 			_ = s.store.SaveTunnelRuntime(member)
 		}
 	}
-	tunnel.Status, tunnel.LastError = "stopped", ""
-	tunnel.AutoStart = false
+	tunnel.Status, tunnel.LastError, tunnel.Recovering = "stopped", "", false
 	return tunnel, s.store.SaveTunnelRuntime(tunnel)
 }
 
@@ -452,9 +542,9 @@ func (s *Service) StopProviderProcess(providerID string) error {
 }
 
 func (s *Service) Run(ctx context.Context) {
+	s.startAutoStartTunnels(ctx)
 	ticker := time.NewTicker(checkInterval)
 	defer ticker.Stop()
-	s.checkActiveTunnel(ctx)
 	var nextTrafficCheck time.Time
 	for {
 		select {
@@ -468,6 +558,62 @@ func (s *Service) Run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+// startAutoStartTunnels 在程序启动时启动标记了自启动的受管隧道。
+// 受管隧道同一时间只能运行一个部署组，因此选择第一个自启动组启动并记录其余组的跳过原因。
+func (s *Service) startAutoStartTunnels(ctx context.Context) {
+	if ctx.Err() != nil {
+		return
+	}
+	if err := s.store.ResetTunnelRuntimeStatuses(); err != nil {
+		s.logger.Printf("复位隧道运行状态失败: %v", err)
+	}
+	autoStart := make([]model.Tunnel, 0)
+	for _, tunnel := range s.store.Tunnels() {
+		if tunnel.AutoStart {
+			autoStart = append(autoStart, tunnel)
+		}
+	}
+	if len(autoStart) == 0 {
+		s.clearStaleRecoveryAtStartup()
+		return
+	}
+
+	groups := make(map[string][]string)
+	order := make([]string, 0)
+	names := make(map[string]string)
+	for _, tunnel := range autoStart {
+		leader, err := s.resolveTunnelLeader(tunnel.ID)
+		if err != nil {
+			s.logger.Printf("自启动跳过隧道 %s: %v", tunnel.Name, err)
+			continue
+		}
+		if _, exists := groups[leader]; !exists {
+			order = append(order, leader)
+			names[leader] = tunnel.Name
+		}
+		groups[leader] = append(groups[leader], tunnel.ID)
+	}
+	if len(order) == 0 {
+		s.clearStaleRecoveryAtStartup()
+		return
+	}
+	for _, leader := range order[1:] {
+		s.logger.Printf("自启动跳过隧道组 %s：同一时间只能运行一个受管部署组", names[leader])
+	}
+	if _, err := s.StartMany(ctx, groups[order[0]]); err != nil {
+		s.logger.Printf("自启动隧道组 %s 失败: %v", names[order[0]], err)
+	}
+}
+
+func (s *Service) clearStaleRecoveryAtStartup() {
+	if s.store.ActiveTunnelID() == "" {
+		return
+	}
+	s.mu.Lock()
+	_ = s.cancelIdleRecoveryLocked(s.providers.ProcessStatus())
+	s.mu.Unlock()
 }
 
 func (s *Service) checkActiveTunnel(ctx context.Context) {
@@ -493,23 +639,99 @@ func (s *Service) checkActiveTunnel(ctx context.Context) {
 	}
 }
 
+// HandleLivenessFailure 在运行中隧道存活检测失败时重新优选节点，并自动排除当前节点。
+func (s *Service) HandleLivenessFailure(ctx context.Context, tunnelID, reason string) {
+	if ctx.Err() != nil || !s.mu.TryLock() {
+		return
+	}
+	defer s.mu.Unlock()
+
+	activeID := s.store.ActiveTunnelID()
+	if activeID == "" {
+		return
+	}
+	leaderID, err := s.resolveTunnelLeader(tunnelID)
+	if err != nil || leaderID != activeID {
+		return
+	}
+	if !s.providers.ProcessStatus().Running {
+		return
+	}
+	tunnel, exists := s.store.TunnelByID(tunnelID)
+	if !exists {
+		return
+	}
+	leader, exists := s.store.TunnelByID(leaderID)
+	if !exists || leader.EffectiveNodeMode() != model.NodeModeSchedule || leader.ProviderID == "" || leader.NodeID == "" {
+		return
+	}
+	ruleID := tunnel.RuleID
+	if ruleID == "" {
+		ruleID = leader.RuleID
+	}
+	rule, ok := s.store.RuleByID(ruleID)
+	if !ok || !rule.LivenessEnabled {
+		return
+	}
+	providerKind := ""
+	if account, ok := s.store.ProviderByID(leader.ProviderID); ok {
+		providerKind = account.Kind
+	}
+	excludeReason := "存活检测失败，已自动排除当前节点"
+	if trimmed := strings.TrimSpace(reason); trimmed != "" {
+		excludeReason += "（" + trimmed + "）"
+	}
+	s.logger.Printf("隧道 %s 存活检测失败（%s），触发重新优选并排除当前节点 %s", tunnel.Name, reason, leader.NodeName)
+	if _, err := s.deployWithOptions(ctx, leader, nil, selectionOptions{
+		excludeProviderID:   leader.ProviderID,
+		excludeProviderKind: providerKind,
+		excludeNodeID:       leader.NodeID,
+		excludeReason:       excludeReason,
+	}); err != nil && ctx.Err() == nil {
+		s.logger.Printf("隧道 %s 存活检测切换节点失败: %v", leader.Name, err)
+	}
+}
+
 func (s *Service) checkDue(ruleID string, now time.Time) bool {
-	if s.nextCheck.IsZero() {
+	if s.recheckNow {
 		return true
 	}
+	rule, exists := s.store.RuleByID(ruleID)
+	if exists && !rule.ScheduleEnabled {
+		s.plan = schedule.Plan{}
+		s.nextCheck = time.Time{}
+		return false
+	}
+	plan := schedule.Plan{Cron: "0 0 */6 * * *"}
+	if exists {
+		plan = rule.Plan()
+	}
 	// 运行中编辑规则时，从保存时刻按新计划计算，避免继续等待旧计划。
-	if plan := s.store.RulePlan(ruleID); plan != s.plan {
+	if plan != s.plan {
 		s.plan = plan
-		s.nextCheck = plan.Next(plan.Start)
+		anchor := plan.Start
+		if anchor.IsZero() {
+			anchor = now
+		}
+		s.nextCheck = plan.Next(anchor)
+	}
+	if s.nextCheck.IsZero() {
+		return false
 	}
 	return !now.Before(s.nextCheck)
 }
 
 func (s *Service) deploy(ctx context.Context, tunnel model.Tunnel) (model.Tunnel, error) {
-	return s.deployWithMembers(ctx, tunnel, nil)
+	return s.deployWithOptions(ctx, tunnel, nil, selectionOptions{})
 }
 
 func (s *Service) deployWithMembers(ctx context.Context, tunnel model.Tunnel, selected map[string]bool) (model.Tunnel, error) {
+	return s.deployWithOptions(ctx, tunnel, selected, selectionOptions{})
+}
+
+func (s *Service) deployWithOptions(ctx context.Context, tunnel model.Tunnel, selected map[string]bool, opts selectionOptions) (model.Tunnel, error) {
+	defer s.progress.clear()
+	s.recheckNow = false
 	rule, exists := s.store.RuleByID(tunnel.RuleID)
 	if !exists {
 		rule = model.Rule{Strategy: model.RuleStrategySpeed}
@@ -535,7 +757,7 @@ func (s *Service) deployWithMembers(ctx context.Context, tunnel model.Tunnel, se
 	if managedRunning {
 		tunnel.Status = "running"
 	}
-	tunnel, err := s.deployOnNode(ctx, tunnel, rule, managedRunning, selected)
+	tunnel, err := s.deployOnNode(ctx, tunnel, rule, managedRunning, selected, opts)
 	s.plan = rule.Plan()
 	s.recoverAfter = time.Now().Add(retryDelay)
 	if err != nil {
@@ -544,16 +766,21 @@ func (s *Service) deployWithMembers(ctx context.Context, tunnel model.Tunnel, se
 	} else {
 		tunnel.LastError = ""
 		now := time.Now()
-		s.nextCheck = s.plan.Next(now)
-		if s.nextCheck.IsZero() {
-			s.nextCheck = schedule.Plan{Cron: "0 0 */6 * * *"}.Next(now)
+		if exists && !rule.ScheduleEnabled {
+			s.plan = schedule.Plan{}
+			s.nextCheck = time.Time{}
+		} else {
+			s.nextCheck = s.plan.Next(now)
+			if s.nextCheck.IsZero() && !exists {
+				s.nextCheck = schedule.Plan{Cron: "0 0 */6 * * *"}.Next(now)
+			}
 		}
 	}
 	err = errors.Join(err, s.store.SaveTunnelRuntime(tunnel))
 	return withProcessStatus(tunnel, s.providers.ProcessStatus(), s.store.ActiveTunnelID()), err
 }
 
-func (s *Service) deployOnNode(ctx context.Context, tunnel model.Tunnel, rule model.Rule, running bool, selected map[string]bool) (model.Tunnel, error) {
+func (s *Service) deployOnNode(ctx context.Context, tunnel model.Tunnel, rule model.Rule, running bool, selected map[string]bool, opts selectionOptions) (model.Tunnel, error) {
 	var followedTarget *model.Tunnel
 	if tunnel.EffectiveNodeMode() == model.NodeModeMatch {
 		target, ok := s.store.TunnelByID(tunnel.MatchTunnelID)
@@ -588,7 +815,7 @@ func (s *Service) deployOnNode(ctx context.Context, tunnel model.Tunnel, rule mo
 			return tunnel, &store.ValidationError{Message: "该隧道绑定的域名不存在"}
 		}
 	}
-	plan, err := s.prepareSelection(ctx, tunnel, rule, running, domain)
+	plan, err := s.prepareSelection(ctx, tunnel, rule, running, domain, opts)
 	if err != nil {
 		return tunnel, err
 	}
@@ -606,6 +833,9 @@ attemptLoop:
 				continue
 			}
 			node := entry.node
+			if !plan.manual {
+				s.progress.publish("deploying", plan.record, plan.candidates)
+			}
 			var syncDNS func(context.Context) error
 			if domain.AutoSwitch {
 				syncDNS, err = dns.Prepare(ctx, domain, credentials, tunnel.DomainName, tunnel.Hostname, node.Hostname)
@@ -648,7 +878,18 @@ attemptLoop:
 				deployErr = err
 			}
 
-			if !deployedGroup {
+			if !deployedGroup && opts.restart && tunnel.ProviderID == node.ProviderID && tunnel.NodeID == node.ID &&
+				s.providers.IsTunnelProcessRunning(tunnel.ProviderID, tunnel.RemoteID) {
+				if syncDNS != nil {
+					deployErr = syncDNS(ctx)
+				}
+				if deployErr == nil {
+					if node.Hostname != "" && tunnel.Hostname != "" {
+						tunnel.NodeHostname = node.Hostname
+					}
+					deployErr = s.providers.RestartBound(ctx, []model.Tunnel{tunnel}, pattern, s.notifyReady)
+				}
+			} else if !deployedGroup {
 				updated, err := s.providers.DeployTunnel(ctx, tunnel, node, s.store.SaveTunnelRuntime, syncDNS, pattern, s.notifyReady)
 				tunnel = updated
 				deployErr = err
@@ -781,10 +1022,11 @@ func (s *Service) cancelIdleRecoveryLocked(status provider.ProcessStatus) error 
 	if err := s.store.SetActiveTunnelID(""); err != nil {
 		return err
 	}
+	s.recheckNow = false
 	s.nextCheck, s.recoverAfter = time.Time{}, time.Time{}
 	if tunnel, ok := s.store.TunnelByID(activeID); ok {
 		for _, member := range s.tunnelGroup(tunnel) {
-			member.Status, member.LastError, member.AutoStart = "stopped", "", false
+			member.Status, member.LastError = "stopped", ""
 			_ = s.store.SaveTunnelRuntime(member)
 		}
 	}
@@ -860,7 +1102,7 @@ func (s *Service) notifyReady(tunnel model.Tunnel) {
 }
 
 func withProcessStatus(tunnel model.Tunnel, status provider.ProcessStatus, activeID string) model.Tunnel {
-	tunnel.AutoStart = tunnel.ID == activeID
+	tunnel.Recovering = tunnel.ID == activeID
 	member := processCarriesTunnel(status, tunnel)
 	if member {
 		if status.Running {
@@ -873,7 +1115,7 @@ func withProcessStatus(tunnel model.Tunnel, status provider.ProcessStatus, activ
 			}
 		} else {
 			tunnel.Status = "stopped"
-			if tunnel.AutoStart && tunnel.LastError == "" && status.LastError != "" {
+			if tunnel.Recovering && tunnel.LastError == "" && status.LastError != "" {
 				tunnel.LastError = fmt.Sprintf("frpc 进程退出：%s", status.LastError)
 			}
 		}

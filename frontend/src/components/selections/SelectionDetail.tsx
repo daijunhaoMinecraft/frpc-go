@@ -22,7 +22,7 @@ import type { SelectionRecord } from '../../api/types'
 import { useRemoteData } from '../../hooks/useRemoteData'
 import { formatDateTimeSeconds } from '../../utils/date'
 import { SelectionProbeTable } from './SelectionProbeTable'
-import { getSelectionStrategyLabel } from './selectionMeta'
+import { getSelectionSpeedProbeLabel, getSelectionStrategyLabel, groupProbes, probeStats } from './selectionMeta'
 
 const useStyles = makeStyles({
   root: {
@@ -221,10 +221,7 @@ export function SelectionDetail({ selectionId, onDeleted }: SelectionDetailProps
     return null
   }
 
-  const testedCount = record.probes.filter(
-    (probe) => (probe.latenciesMs?.length ?? 0) > 0,
-  ).length
-  const excludedCount = record.probes.filter((probe) => Boolean(probe.excluded)).length
+  const stats = probeStats(groupProbes(record.probes))
 
   return (
     <div className={classes.root}>
@@ -245,6 +242,11 @@ export function SelectionDetail({ selectionId, onDeleted }: SelectionDetailProps
             >
               {getSelectionStrategyLabel(record.strategy)}
             </Badge>
+            {record.strategy === 'speed' ? (
+              <Badge appearance="outline" color="informative">
+                {getSelectionSpeedProbeLabel(record.speedProbe)}
+              </Badge>
+            ) : null}
             <Badge
               appearance="tint"
               color={record.notified ? 'success' : 'informative'}
@@ -324,22 +326,24 @@ export function SelectionDetail({ selectionId, onDeleted }: SelectionDetailProps
             </dt>
             <dd className={classes.factNumber}>
               <Text size={400} weight="semibold">
-                {record.probes.length}
+                {stats.total}
               </Text>
             </dd>
           </div>
-          <div className={classes.fact}>
-            <dt>
-              <Text size={100} className={classes.factLabel}>
-                测通
-              </Text>
-            </dt>
-            <dd className={classes.factNumber}>
-              <Text size={400} weight="semibold">
-                {testedCount}
-              </Text>
-            </dd>
-          </div>
+          {record.strategy !== 'random' ? (
+            <div className={classes.fact}>
+              <dt>
+                <Text size={100} className={classes.factLabel}>
+                  测通
+                </Text>
+              </dt>
+              <dd className={classes.factNumber}>
+                <Text size={400} weight="semibold">
+                  {stats.tested}
+                </Text>
+              </dd>
+            </div>
+          ) : null}
           <div className={classes.fact}>
             <dt>
               <Text size={100} className={classes.factLabel}>
@@ -348,7 +352,7 @@ export function SelectionDetail({ selectionId, onDeleted }: SelectionDetailProps
             </dt>
             <dd className={classes.factNumber}>
               <Text size={400} weight="semibold">
-                {excludedCount}
+                {stats.excluded}
               </Text>
             </dd>
           </div>

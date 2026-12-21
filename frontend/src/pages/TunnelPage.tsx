@@ -2,17 +2,18 @@ import { useEffect, useRef, useState } from 'react'
 import type { MouseEvent } from 'react'
 import {
   Badge, Button, Checkbox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
-  Field, MessageBar, MessageBarBody, Select, Spinner, Text, Tooltip,
+  Field, Menu, MenuItem, MenuList, MenuPopover, MenuTrigger, MessageBar, MessageBarBody, Select, Spinner, SplitButton, Text, Tooltip,
 } from '@fluentui/react-components'
 import {
   AddRegular, ArrowRoutingRegular, CheckmarkRegular, CopyRegular, DeleteRegular, DocumentRegular, EditRegular,
-  PlayRegular, StopRegular,
+  ArrowClockwiseRegular, PlayRegular, StopRegular,
 } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../api/client'
 import type { Tunnel } from '../api/types'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
+import { LiveSelection } from '../components/selections/LiveSelection'
 import { AddTunnelDialog } from '../components/tunnels/AddTunnelDialog'
 import { ExistingRemoteTunnels } from '../components/tunnels/ExistingRemoteTunnels'
 import { TunnelDetailDrawer } from '../components/tunnels/TunnelDetailDrawer'
@@ -21,7 +22,7 @@ import { useAppNotify } from '../components/notifications/appNotification'
 import { useRemoteData } from '../hooks/useRemoteData'
 import '../styles/tunnels.css'
 
-type Action = 'start' | 'stop' | 'rule' | 'delete'
+type Action = 'start' | 'restart' | 'stop' | 'rule' | 'autoStart' | 'delete'
 
 /**
  * 卡片状态文案：先看进行中的操作，再看进程回报的状态。
@@ -30,9 +31,11 @@ type Action = 'start' | 'stop' | 'rule' | 'delete'
 function tunnelStatus(tunnel: Tunnel, pending?: Action) {
   const running = tunnel.status === 'running'
   const starting = tunnel.status === 'starting'
-  const enabled = tunnel.autoStart || running || starting
+  const enabled = Boolean(tunnel.recovering) || running || starting
   let label = '已停止'
-  if (pending === 'stop') {
+  if (pending === 'restart') {
+    label = '重启中'
+  } else if (pending === 'stop') {
     label = '停止中'
   } else if (running) {
     label = '运行中'
@@ -131,17 +134,6 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
     wasActive.current = active
   }, [active, reloadRules, reloadDomains, reloadProviders])
 
-  useEffect(() => {
-    if (!tunnels.data) {
-      return
-    }
-    const valid = new Set(tunnels.data.map((item) => item.id))
-    setSelected((current) => {
-      const next = new Set([...current].filter((id) => valid.has(id)))
-      return next.size === current.size ? current : next
-    })
-  }, [tunnels.data])
-
   const list = tunnels.data ?? []
   const busy = Boolean(action) || Boolean(bulkAction)
   const selectedList = list.filter((tunnel) => selected.has(tunnel.id))
@@ -220,10 +212,10 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
     } catch (error) {
       const message = getErrorMessage(error)
       setActionError({ id: tunnel.id, message })
-      if (type === 'start') {
+      if (type === 'start' || type === 'restart') {
         notify({
           intent: 'error',
-          title: `受管隧道「${tunnel.name}」启动失败`,
+          title: `受管隧道「${tunnel.name}」${type === 'restart' ? '重启' : '启动'}失败`,
           message,
           dedupeKey: `managed-failed:${tunnel.id}:${message}`,
           timeout: 12000,
@@ -288,6 +280,7 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
         }
       />
 
+      {active && !dialogOpen && <LiveSelection />}
       {(tunnels.error || rules.error || domains.error) && (
         <MessageBar intent="error">
           <MessageBarBody>{tunnels.error || rules.error || domains.error}</MessageBarBody>
@@ -365,6 +358,10 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
             const pending = action?.id === tunnel.id ? action.type : undefined
             const status = tunnelStatus(tunnel, pending)
             const enabled = status.enabled
+            const leader = tunnel.nodeMode === 'match' || tunnel.remotePortMode === 'match'
+              ? list.find((other) => other.id === tunnel.matchTunnelId) : tunnel
+            const restart = (mode: 'current' | 'reselect') =>
+              void apply(tunnel, 'restart', () => api.tunnels.restart(tunnel.id, mode))
             const error = (actionError?.id === tunnel.id ? actionError.message : null) || tunnel.lastError
             const localIP = tunnel.localIp.includes(':') ? `[${tunnel.localIp}]` : tunnel.localIp
             const localAddress = `${localIP}:${tunnel.localPort}`
@@ -455,7 +452,19 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
                         </Select>
                       </Field>
                     )}
-                    {enabled && <Badge appearance="outline" color="brand" size="small">重开后自动恢复</Badge>}
+                    <Tooltip content="程序启动时自动启动此隧道（同一时间只启动一个受管隧道组）" relationship="description">
+                      <Checkbox
+                        checked={tunnel.autoStart}
+                        disabled={busy}
+                        label="自启动"
+                        aria-label={`设置 ${tunnel.name} 自启动`}
+                        onChange={(_, data) => void apply(
+                          tunnel,
+                          'autoStart',
+                          () => api.tunnels.setAutoStart(tunnel.id, data.checked === true),
+                        )}
+                      />
+                    </Tooltip>
                   </div>
 
                   <div className="tunnel-card-actions">
@@ -463,6 +472,29 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
                       <Button appearance="subtle" icon={<EditRegular />} aria-label={`编辑 ${tunnel.name}`} disabled={busy}
                         onClick={() => editTunnel(tunnel)} />
                     </Tooltip>
+                    {(tunnel.status === 'running' || tunnel.status === 'starting' || pending === 'restart') && (
+                      leader && leader.nodeMode !== 'manual' ? (
+                        <Menu>
+                          <MenuTrigger disableButtonEnhancement>
+                            {(props) => (
+                              <SplitButton
+                                disabled={busy}
+                                primaryActionButton={{ onClick: () => restart('current'), 'aria-label': `重启 ${tunnel.name}` }}
+                                menuButton={{ ...props, 'aria-label': `${tunnel.name} 的重启方式` }}
+                              >重启</SplitButton>
+                            )}
+                          </MenuTrigger>
+                          <MenuPopover>
+                            <MenuList>
+                              <MenuItem icon={<ArrowClockwiseRegular />} onClick={() => restart('current')}>原地重启</MenuItem>
+                              <MenuItem icon={<ArrowRoutingRegular />} onClick={() => restart('reselect')}>重新优选并重启</MenuItem>
+                            </MenuList>
+                          </MenuPopover>
+                        </Menu>
+                      ) : (
+                        <Button disabled={busy} aria-label={`重启 ${tunnel.name}`} onClick={() => restart('current')}>重启</Button>
+                      )
+                    )}
                     <Button
                       appearance={enabled ? 'secondary' : 'primary'}
                       icon={enabled ? <StopRegular /> : <PlayRegular />}
@@ -511,7 +543,7 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
       )}
 
       {active && dialogOpen && domains.data && (
-        <AddTunnelDialog domains={domains.data} rules={rules.data} tunnel={editing} onClose={() => { setDialogOpen(false); setEditing(undefined) }} onOpenRules={() => {
+        <AddTunnelDialog domains={domains.data} providers={providers.data ?? []} rules={rules.data} tunnel={editing} onClose={() => { setDialogOpen(false); setEditing(undefined) }} onOpenRules={() => {
           setDialogOpen(false)
           setEditing(undefined)
           onOpenRules()

@@ -305,17 +305,6 @@ function RemoteTunnelAccount({
     wasActive.current = active
   }, [active, reloadTunnels])
 
-  useEffect(() => {
-    if (!tunnels.data) {
-      return
-    }
-    const valid = new Set(tunnels.data.map((item) => item.id))
-    setSelected((current) => {
-      const next = new Set([...current].filter((id) => valid.has(id)))
-      return next.size === current.size ? current : next
-    })
-  }, [tunnels.data])
-
   if (!active && deleting) {
     setDeleting(null)
     setDeleteError(null)
@@ -334,6 +323,9 @@ function RemoteTunnelAccount({
       : process?.providerId === provider.id &&
         process.tunnelIds.includes(tunnel.id))
   const selectedIds = list.filter((tunnel) => selected.has(tunnel.id)).map((tunnel) => tunnel.id)
+  if (tunnels.data && selectedIds.length < selected.size) {
+    setSelected(new Set(selectedIds))
+  }
   const runningSelected = list
     .filter((tunnel) => selected.has(tunnel.id) && isRunning(tunnel))
     .map((tunnel) => tunnel.id)

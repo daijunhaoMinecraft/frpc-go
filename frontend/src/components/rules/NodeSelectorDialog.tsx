@@ -14,7 +14,6 @@ import {
   MessageBar,
   MessageBarBody,
   Option,
-  Select,
   Spinner,
   Tab,
   TabList,
@@ -35,6 +34,7 @@ import type {
   RuleNodeSelector,
 } from '../../api/types'
 import { useRemoteData } from '../../hooks/useRemoteData'
+import { groupRuleNodes } from './ruleMeta'
 import '../../styles/node-selector.css'
 
 export interface RuleNodeSelection {
@@ -63,6 +63,7 @@ function nodeKey(providerId: string, nodeId: string): string {
 
 function toRuleNode(node: ProviderNodeWithProvider): RuleNode {
   return {
+    providerKind: node.providerKind,
     providerId: node.providerId,
     providerName: node.providerName,
     nodeId: node.id,
@@ -83,27 +84,30 @@ function accountLabel(kind: string, name: string) {
 }
 
 interface NodeCardProps {
-  node: ProviderNodeWithProvider
-  checked: boolean
+  nodes: ProviderNodeWithProvider[]
+  checked: boolean | 'mixed'
   onChange?: (checked: boolean) => void
+  isSelected: (node: ProviderNodeWithProvider) => boolean
+  onToggle: (node: ProviderNodeWithProvider, checked: boolean) => void
 }
 
-function NodeCard({ node, checked, onChange }: NodeCardProps) {
+function NodeCard({ nodes, checked, onChange, isSelected, onToggle }: NodeCardProps) {
   const [expanded, setExpanded] = useState(false)
-  const account = accountLabel(node.providerKind, node.providerName)
-  const online = node.status === 'online'
+  const node = nodes.find((item) => item.status === 'online' && !item.loaded) ?? nodes[0]
+  const account = accountLabel(node.providerKind, nodes.map((item) => item.providerName).join('、'))
+  const online = nodes.some((item) => item.status === 'online')
   const label = (
     <span className="node-picker-info">
       <span className="node-picker-name">{node.name}</span>
       <span className="node-picker-status" data-online={online} data-loaded={node.loaded}>
-        {online ? '在线' : '离线'}{node.loaded && ' · 满载'}
+        {online ? '在线' : '离线'}{node.loaded && ' · 满载'}{node.premium && ' · 高级'}
       </span>
       <span className="node-picker-meta">{account}{node.bandwidth && ` · ${node.bandwidth}`}</span>
     </span>
   )
 
   return (
-    <div className="node-picker-card" data-checked={checked}>
+    <div className="node-picker-card" data-checked={checked !== false}>
       {onChange ? (
         <Checkbox
           aria-label={`选择节点 ${account} ${node.name}`}
@@ -121,6 +125,10 @@ function NodeCard({ node, checked, onChange }: NodeCardProps) {
       />
       {expanded && (
         <div className="node-picker-details">
+          {onChange && nodes.length > 1 && nodes.map((item) => (
+            <Checkbox key={item.providerId} label={item.providerName} checked={isSelected(item)}
+              onChange={(_, data) => onToggle(item, data.checked === true)} />
+          ))}
           {node.comments && <strong>{node.comments}</strong>}
           {node.description && <span>{node.description}</span>}
           {node.protocols?.length > 0 && <span>{node.protocols.join(' · ').toUpperCase()}</span>}
@@ -171,7 +179,8 @@ export function NodeSelectorDialog({
       selected.nodes.map((node) => [nodeKey(node.providerId, node.nodeId), node]),
     ),
   )
-  const [providerFilter, setProviderFilter] = useState(selected.selector?.providerId ?? '')
+  const [providerFilter, setProviderFilter] = useState<string[]>(() =>
+    selected.selector?.providerIds ?? (selected.selector?.providerId ? [selected.selector.providerId] : []))
   const [pattern, setPattern] = useState(selected.selector?.pattern ?? '')
   const [titlePattern, setTitlePattern] = useState(selected.selector?.titlePattern ?? '')
   const [descriptionPattern, setDescriptionPattern] = useState(
@@ -210,15 +219,15 @@ export function NodeSelectorDialog({
   for (const node of optimizableNodes) {
     providers.set(node.providerId, accountLabel(node.providerKind, node.providerName))
   }
-  if (providerFilter && !providers.has(providerFilter)) {
-    providers.set(providerFilter, providerFilter)
+  for (const id of providerFilter) {
+    if (!providers.has(id)) providers.set(id, id)
   }
 
   const candidates = useMemo(
     () =>
       optimizableNodes.filter(
         (node) =>
-          (!providerFilter || node.providerId === providerFilter) &&
+          (!providerFilter.length || providerFilter.includes(node.providerId)) &&
           (!onlineOnly || node.status === 'online') &&
           (regions.length === 0 || regions.includes(node.region)),
       ),
@@ -285,8 +294,7 @@ export function NodeSelectorDialog({
       ? preview
       : null
   const previewPending = regexMode && regexSet && !currentPreview
-  // 自动匹配只选地区时无需后端正则预览，地区筛选结果即为匹配结果。
-  const autoReady = regexSet ? Boolean(currentPreview?.matchedKeys) : regions.length > 0
+  const autoReady = regexSet ? Boolean(currentPreview?.matchedKeys) : regions.length > 0 || providerFilter.length > 0
 
   let matcher: RegExp | null = null
   let regexError: string | null = null
@@ -304,7 +312,7 @@ export function NodeSelectorDialog({
     regexMode
       ? regexSet
         ? currentPreview?.matchedKeys?.has(nodeKey(node.providerId, node.id)) === true
-        : regions.length > 0
+        : autoReady
       : !regexError && (!matcher || matcher.test(node.name)),
   )
 
@@ -312,12 +320,19 @@ export function NodeSelectorDialog({
   const isSelected = (node: ProviderNodeWithProvider) =>
     selectedMap[nodeKey(node.providerId, node.id)] !== undefined
   const allFilteredSelected = filtered.length > 0 && filtered.every(isSelected)
-  const groups = new Map<string, ProviderNodeWithProvider[]>()
+  const physical = new Map<string, ProviderNodeWithProvider[]>()
   for (const node of filtered) {
-    const region = node.region || '未知区域'
-    const group = groups.get(region)
+    const key = nodeKey(node.providerKind, node.id)
+    const group = physical.get(key)
     if (group) group.push(node)
-    else groups.set(region, [node])
+    else physical.set(key, [node])
+  }
+  const groups = new Map<string, ProviderNodeWithProvider[][]>()
+  for (const batch of physical.values()) {
+    const region = batch[0].region || '未知区域'
+    const group = groups.get(region)
+    if (group) group.push(batch)
+    else groups.set(region, [batch])
   }
 
   // 与完整的账户节点列表比较，避免把筛选隐藏的节点当作缺失节点。
@@ -349,7 +364,7 @@ export function NodeSelectorDialog({
               ? { descriptionPattern: trimmedDescriptionPattern }
               : {}),
             regions: regions.length > 0 ? regions : undefined,
-            providerId: providerFilter || undefined,
+            providerIds: providerFilter.length ? providerFilter : undefined,
             onlineOnly,
           }
         : undefined,
@@ -409,16 +424,19 @@ export function NodeSelectorDialog({
                   placeholder={regexMode ? '名称正则，如 香港|HK' : '搜索节点名称，支持正则'}
                   onChange={(_, input) => setPattern(input.value)}
                 />
-                <Select
+                <Dropdown
                   aria-label="服务商账户"
-                  value={providerFilter}
-                  onChange={(_, option) => setProviderFilter(option.value)}
+                  multiselect
+                  clearable
+                  placeholder="全部账户"
+                  selectedOptions={providerFilter}
+                  value={providerFilter.length > 1 ? `已选 ${providerFilter.length} 个账户` : providers.get(providerFilter[0]) ?? ''}
+                  onOptionSelect={(_, data) => setProviderFilter(data.selectedOptions)}
                 >
-                  <option value="">全部服务商</option>
                   {Array.from(providers, ([id, name]) => (
-                    <option key={id} value={id}>{name}</option>
+                    <Option key={id} value={id} text={name}>{name}</Option>
                   ))}
-                </Select>
+                </Dropdown>
                 <Dropdown
                   aria-label="节点地区"
                   multiselect
@@ -455,11 +473,10 @@ export function NodeSelectorDialog({
                   </>
                 )}
               </div>
-              {regexMode && (
-                <span className="node-picker-note">
-                  选择地区或填写正则。多个条件需同时满足，Go 正则默认忽略大小写。
-                </span>
-              )}
+              <span className="node-picker-note">
+                {regexMode ? '选择账户、地区或填写正则，多个条件需同时满足。' : '筛选不会清除已选项。'}
+                同一服务商的相同节点合并展示，{regexMode ? '各账户均参与调度。' : '展开可单独勾选账户。'}
+              </span>
             </div>
 
             {regexError && (
@@ -494,7 +511,7 @@ export function NodeSelectorDialog({
                     ? '请先在「服务商账户」添加账户。'
                     : unsupportedAccounts.length > 0 && !hasOptimizableAccount
                       ? '该服务商不支持节点优选，请新建隧道时选择「普通创建（选择节点）」'
-                    : regexMode && !regexSet && regions.length === 0
+                    : regexMode && !autoReady
                       ? '设置条件后可在这里预览匹配结果'
                       : '没有匹配的节点'}
                 </div>
@@ -503,7 +520,7 @@ export function NodeSelectorDialog({
               <>
                 {!regexMode && (
                   <div className="node-picker-row">
-                    <span className="node-picker-note">{groups.size} 个地区 · {filtered.length} 个节点</span>
+                    <span className="node-picker-note">{groups.size} 个地区 · {physical.size} 个节点</span>
                     <Button
                       appearance="transparent"
                       size="small"
@@ -513,16 +530,17 @@ export function NodeSelectorDialog({
                     </Button>
                   </div>
                 )}
-                {Array.from(groups, ([region, nodes]) => {
-                  const selectedCount = nodes.filter(isSelected).length
-                  const allSelected = selectedCount === nodes.length
+                {Array.from(groups, ([region, batches]) => {
+                  const nodes = batches.flat()
+                  const selectedCount = batches.filter((batch) => batch.some(isSelected)).length
+                  const allSelected = nodes.every(isSelected)
                   const regionAction = allSelected ? '取消全选' : '全选'
                   return (
                     <section key={region} className="node-picker-region" aria-label={region}>
                       <div className="node-picker-row">
                         <h3><LocationRegular aria-hidden="true" />{region}</h3>
                         <span className="node-picker-note">
-                          {regexMode ? `${nodes.length} 个节点` : `${selectedCount} / ${nodes.length}`}
+                          {regexMode ? `${batches.length} 个节点` : `${selectedCount} / ${batches.length}`}
                         </span>
                         {!regexMode && (
                           <Button
@@ -536,12 +554,14 @@ export function NodeSelectorDialog({
                         )}
                       </div>
                       <div className="node-picker-grid">
-                        {nodes.map((node) => (
+                        {batches.map((batch) => (
                           <NodeCard
-                            key={nodeKey(node.providerId, node.id)}
-                            node={node}
-                            checked={!regexMode && isSelected(node)}
-                            onChange={regexMode ? undefined : (checked) => updateSelection([toRuleNode(node)], checked)}
+                            key={nodeKey(batch[0].providerKind, batch[0].id)}
+                            nodes={batch}
+                            checked={regexMode ? false : batch.every(isSelected) || (batch.some(isSelected) && 'mixed')}
+                            isSelected={isSelected}
+                            onToggle={(item, checked) => updateSelection([toRuleNode(item)], checked)}
+                            onChange={regexMode ? undefined : (checked) => updateSelection(batch.map(toRuleNode), checked)}
                           />
                         ))}
                       </div>
@@ -554,7 +574,8 @@ export function NodeSelectorDialog({
           <DialogActions fluid>
             <div className="node-picker-summary">
               <span aria-live="polite">
-                {regexMode ? '当前匹配' : '已选择'} <strong>{selectedNodes.length}</strong> 个节点
+                {regexMode ? '当前匹配' : '已选择'} <strong>{groupRuleNodes(selectedNodes).length}</strong> 个节点
+                {' · '}{new Set(selectedNodes.map((node) => node.providerId)).size} 个账户
               </span>
               {!regexMode && selectedNodes.length > 0 && (
                 <Button appearance="subtle" size="small" onClick={() => setSelectedMap({})}>清空已选</Button>

@@ -182,9 +182,9 @@ export function ClientCard({ client, release, pending, locked, error, onAction, 
 
       {downloading && <ProgressView progress={client.progress} />}
 
-      {urls.length > 0 && (
+      {!release.checking && urls.length > 0 && (
         <div className={classes.section}>
-          <Text className={classes.sectionTitle}>下载地址</Text>
+          <Text className={classes.sectionTitle}>{latest?.urls?.length ? '下载地址' : '上次安装地址'}</Text>
           <ul className={classes.urls}>
             {urls.map((url) => (
               <li className={classes.url} key={url}>

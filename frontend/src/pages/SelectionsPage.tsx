@@ -21,6 +21,7 @@ import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
 import { SelectionDetail } from '../components/selections/SelectionDetail'
 import { SelectionHistoryList } from '../components/selections/SelectionHistoryList'
+import { LiveSelection } from '../components/selections/LiveSelection'
 import { useRemoteData } from '../hooks/useRemoteData'
 import '../styles/selections.css'
 
@@ -141,6 +142,7 @@ export function SelectionsPage({ active }: SelectionsPageProps) {
         }
       />
 
+      {active && <LiveSelection onFinished={reload} />}
       {error ? (
         <div className={classes.errorRow}>
           <MessageBar intent="error" className={classes.errorBar}>

@@ -3,7 +3,7 @@ import { Button, OverlayDrawer } from '@fluentui/react-components'
 import {
   AlertRegular, AppsRegular, ArrowRoutingRegular, BranchRegular, ChartMultipleRegular,
   CloudRegular, DesktopArrowDownRegular, DismissRegular, GlobeRegular, GlobeSearchRegular, NavigationRegular,
-  SettingsRegular, TextBulletListSquareRegular,
+  HeartPulseRegular, SettingsRegular, TextBulletListSquareRegular,
 } from '@fluentui/react-icons'
 
 import type { AppView } from '../navigation'
@@ -12,6 +12,7 @@ const PAGES = {
   dashboard: { label: '仪表盘', icon: AppsRegular },
   tunnels: { label: '隧道管理', icon: ArrowRoutingRegular },
   rules: { label: '规则管理', icon: BranchRegular },
+  status: { label: '服务状态', icon: HeartPulseRegular },
   selections: { label: '优选结果', icon: ChartMultipleRegular },
   providers: { label: '服务商账户', icon: CloudRegular },
   frp: { label: 'frpc 依赖下载', icon: DesktopArrowDownRegular },
@@ -23,7 +24,7 @@ const PAGES = {
 }
 
 const GROUPS = [
-  { label: '工作区', pages: ['dashboard', 'tunnels', 'rules', 'selections'] },
+  { label: '工作区', pages: ['dashboard', 'tunnels', 'rules', 'status', 'selections'] },
   { label: '资源管理', pages: ['providers', 'frp', 'domains', 'records'] },
   { label: '系统', pages: ['notifications', 'logs'] },
 ] as const

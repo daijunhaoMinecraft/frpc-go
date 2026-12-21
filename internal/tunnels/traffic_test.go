@@ -2,6 +2,8 @@ package tunnels
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -36,7 +38,24 @@ func TestTrafficThresholdReoptimizesAndStopsWhenExhausted(t *testing.T) {
 		t.Fatalf("初始账户 = %q, want acc-a", started.ProviderID)
 	}
 
-	adapter.trafficLeft["acc-a"] = 10
+	if _, err := data.CreateNotificationChannel(model.CreateNotificationChannelRequest{
+		Kind: model.NotificationKindPushPlus, Name: "test", SendKey: "test-token", Events: []string{model.NotifyEventNodeSelected},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var messages []string
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = tunnelDNSTransport(func(req *http.Request) (int, string) {
+		var payload struct{ Title, Content string }
+		if err := json.NewDecoder(req.Body).Decode(&payload); err != nil {
+			t.Fatal(err)
+		}
+		messages = append(messages, payload.Title+" "+payload.Content)
+		return 200, `{"code":200}`
+	})
+
+	adapter.trafficLeft["acc-a"] = 100 // 到达阈值即切换，不必等下一次继续消耗。
 	service.checkTrafficThreshold(context.Background())
 	switched, ok := data.TunnelByID(tunnelID)
 	if !ok || switched.ProviderID != "acc-b" || switched.Status != "running" {
@@ -44,6 +63,9 @@ func TestTrafficThresholdReoptimizesAndStopsWhenExhausted(t *testing.T) {
 	}
 	if !service.providers.IsLocalTunnelRunning(tunnelID) {
 		t.Fatal("重新优选后隧道进程未运行")
+	}
+	if len(messages) != 1 || !strings.Contains(messages[0], "100 MiB") || !strings.Contains(messages[0], "Account B") || !latestSelection(t, data).Notified {
+		t.Fatalf("切换通知缺失或重复 %v", messages)
 	}
 
 	adapter.trafficLeft["acc-b"] = 5
@@ -55,8 +77,11 @@ func TestTrafficThresholdReoptimizesAndStopsWhenExhausted(t *testing.T) {
 	if data.ActiveTunnelID() != "" {
 		t.Fatalf("停止后活动隧道 = %q, want empty", data.ActiveTunnelID())
 	}
-	if !strings.Contains(stopped.LastError, "剩余流量低于阈值") {
+	if !strings.Contains(stopped.LastError, "剩余流量达到或低于阈值") {
 		t.Fatalf("停止原因 = %q", stopped.LastError)
+	}
+	if len(messages) != 2 || !strings.Contains(messages[1], "重新优选失败") {
+		t.Fatalf("失败通知缺失或重复 %v", messages)
 	}
 }
 

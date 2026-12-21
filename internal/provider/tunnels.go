@@ -1,6 +1,7 @@
 package provider
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -38,7 +39,12 @@ func (m *Manager) DeployTunnel(ctx context.Context, tunnel model.Tunnel, node No
 	sameNode := tunnel.ProviderID == node.ProviderID && tunnel.NodeID == node.ID
 	if ownProcess && sameNode {
 		if syncDNS != nil {
-			return tunnel, syncDNS(ctx)
+			if err := syncDNS(ctx); err != nil {
+				return tunnel, err
+			}
+		}
+		if tunnel.Hostname != "" && node.Hostname != "" {
+			tunnel.NodeHostname = node.Hostname
 		}
 		return tunnel, nil
 	}
@@ -96,6 +102,7 @@ func (m *Manager) DeployTunnel(ctx context.Context, tunnel model.Tunnel, node No
 	// 保存目标账户。即使创建请求超时，重试也能按稳定名称找回远程记录。
 	tunnel.ProviderID, tunnel.ProviderName = account.ID, account.Name
 	tunnel.NodeID, tunnel.NodeName = node.ID, node.Name
+	tunnel.NodeHostname = ""
 	if err := saveBinding(tunnel); err != nil {
 		return tunnel, err
 	}
@@ -104,6 +111,9 @@ func (m *Manager) DeployTunnel(ctx context.Context, tunnel model.Tunnel, node No
 		return tunnel, &ProvisionError{AccountID: account.ID, NodeID: node.ID, Err: err}
 	}
 	tunnel.RemoteID, tunnel.RemoteAddress = remote.ID, remote.RemoteAddress
+	if tunnel.Hostname != "" {
+		tunnel.NodeHostname = cmp.Or(node.Hostname, remote.NodeHostname)
+	}
 	tunnel.RemotePort = remote.RemotePort
 	if tunnel.RemotePort == 0 {
 		tunnel.RemotePort = spec.RemotePort
@@ -234,6 +244,7 @@ func (m *Manager) DeployTunnelGroup(ctx context.Context, tunnels []model.Tunnel,
 		spec.Name = tunnel.RemoteName
 		tunnel.ProviderID, tunnel.ProviderName = account.ID, account.Name
 		tunnel.NodeID, tunnel.NodeName = node.ID, node.Name
+		tunnel.NodeHostname = ""
 		if err := saveBinding(tunnel); err != nil {
 			return tunnels, err
 		}
@@ -244,6 +255,9 @@ func (m *Manager) DeployTunnelGroup(ctx context.Context, tunnels []model.Tunnel,
 			return tunnels, &ProvisionError{AccountID: account.ID, NodeID: node.ID, Err: ensureErr}
 		}
 		tunnel.RemoteID, tunnel.RemoteAddress, tunnel.RemotePort = remote.ID, remote.RemoteAddress, remote.RemotePort
+		if tunnel.Hostname != "" {
+			tunnel.NodeHostname = cmp.Or(node.Hostname, remote.NodeHostname)
+		}
 		if remote.Name != "" {
 			tunnel.RemoteName = remote.Name
 		}
@@ -371,6 +385,38 @@ func (m *Manager) StopTunnel(id string) error {
 	}
 	m.clearBindingsForTunnels(binding.providerID, binding.tunnelIDs)
 	return nil
+}
+
+// RestartBound 只重启已绑定的 frpc，保留远端 ID、随机端口和 DNS 记录。
+func (m *Manager) RestartBound(ctx context.Context, group []model.Tunnel, pattern *regexp.Regexp, ready func(model.Tunnel)) error {
+	m.processMu.Lock()
+	defer m.processMu.Unlock()
+	if len(group) == 0 {
+		return &ValidationError{Message: "没有可重启的隧道"}
+	}
+	leader := group[0]
+	ids := make([]string, 0, len(group))
+	options := ProcessStartOptions{ReadyPattern: pattern, ProxyProtocolV2: leader.ProxyProtocol}
+	for _, item := range group {
+		if item.ProviderID != leader.ProviderID || item.RemoteID == "" {
+			return &ConflictError{Message: "隧道组远端绑定不完整，请重新启动"}
+		}
+		ids = append(ids, item.RemoteID)
+		options.LocalTunnelIDs = append(options.LocalTunnelIDs, item.ID)
+		options.LogTunnels = append(options.LogTunnels, LogTunnel{ID: item.RemoteID, Name: item.RemoteName})
+	}
+	if ready != nil {
+		options.OnReady = func() { ready(leader) }
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := m.stopTunnelProcessLocked(leader.ProviderID, ids); err != nil {
+		return err
+	}
+	m.clearBindingsForTunnels(leader.ProviderID, ids)
+	_, err := m.startProcess(ctx, leader.ProviderID, ids, leader.ID, options)
+	return err
 }
 
 func (m *Manager) tunnelProvisioner(accountID string) (model.Provider, TunnelProvisioner, error) {

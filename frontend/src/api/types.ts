@@ -74,6 +74,46 @@ export interface ProviderTrafficOverview {
   fetchedAt: string
 }
 
+/** 仪表盘实时面板中的一条隧道连接信息。 */
+export interface DashboardTunnel {
+  id: string
+  name: string
+  protocol: TunnelProtocol
+  localIp: string
+  localPort: number
+  providerId?: string
+  providerName?: string
+  nodeName?: string
+  remoteAddress?: string
+  status: string
+  running: boolean
+  connections: number
+  connectionsSupported: boolean
+  connectionsError?: string
+}
+
+/** 仪表盘中一个服务商账户（用户）的 frpc 进程实时速率。 */
+export interface DashboardAccount {
+  providerId: string
+  providerName: string
+  kind: string
+  kindName?: string
+  processCount: number
+  running: boolean
+  /** frpc 进程 I/O 折算后的双向总速率（字节/秒）；无运行进程或尚未采样时省略。 */
+  rateBytesPerSec?: number
+}
+
+/** GET /api/dashboard/live：每隧道连接数与每用户 frpc 进程实时速率。 */
+export interface DashboardLive {
+  updatedAt: string
+  tunnels: DashboardTunnel[]
+  accounts: DashboardAccount[]
+  runningTunnels: number
+  totalConnections: number
+  totalRateBytesPerSec?: number
+}
+
 /** 服务商账户的实时详细资料，用于账户详情页展示流量和带宽限制。 */
 export interface ProviderAccountDetail {
   providerId: string
@@ -194,6 +234,7 @@ export interface ClientRelease {
 }
 
 export interface ProviderNode {
+  premium?: boolean
   id: string
   name: string
   hostname: string
@@ -354,6 +395,7 @@ export interface ProviderNodeWithProvider extends ProviderNode {
 }
 
 export interface RuleNode {
+  providerKind?: string
   providerId: string
   providerName: string
   nodeId: string
@@ -362,10 +404,13 @@ export interface RuleNode {
   port?: string
 }
 
-export type RuleStrategy = 'availability' | 'speed'
+export type RuleStrategy = 'random' | 'speed'
+
+export type RuleSpeedProbe = 'ping' | 'tcping'
 
 /** 自动匹配条件：地区与名称/标题/简介正则至少填写一项，同时填写时需同时满足。 */
 export interface RuleNodeSelector {
+  providerIds?: string[]
   pattern: string
   /** 按节点标题（服务商给出的 comments/标题）过滤，空值不限。 */
   titlePattern?: string
@@ -398,8 +443,12 @@ export interface RuleNodePreviewResult {
 export interface FrpcRule {
   id: string
   name: string
+  scheduleEnabled: boolean
   cron: string
+  livenessEnabled: boolean
+  livenessCron?: string
   strategy: RuleStrategy
+  speedProbe: RuleSpeedProbe
   pingCount: number
   nodes: RuleNode[]
   nodeSelector?: RuleNodeSelector
@@ -410,8 +459,12 @@ export interface FrpcRule {
 
 export type CreateRuleInput = {
   name: string
+  scheduleEnabled: boolean
   cron: string
+  livenessEnabled: boolean
+  livenessCron?: string
   strategy: RuleStrategy
+  speedProbe: RuleSpeedProbe
   pingCount: number
 } & ({ nodes: RuleNode[]; nodeSelector?: never } | { nodeSelector: RuleNodeSelector; nodes?: never })
 
@@ -442,9 +495,14 @@ export interface TunnelOptions {
 }
 
 export interface Settings {
+  githubDownloadMode: 'direct' | 'mirror'
+  githubDownloadSource: string
+  preferPremiumNodes: boolean
   theme?: 'system' | 'light' | 'dark'
   startupPattern: string
   trafficThresholdMiB: number
+  dnsCheckServer: string
+  dnsCheckIntervalSeconds: number
   serverChanEnabled: boolean
   serverChanConfigured: boolean
 }
@@ -478,7 +536,10 @@ export interface Tunnel {
   remoteName?: string
   remoteAddress?: string
   lastError?: string
+  /** 是否在程序启动时自动启动此隧道。 */
   autoStart: boolean
+  /** 当前是否为本软件记录的等待恢复活动隧道（运行时派生字段）。 */
+  recovering?: boolean
   createdAt: string
 }
 
@@ -486,7 +547,7 @@ export interface CreateTunnelInput {
   name: string
   description: string
   protocol: TunnelProtocol
-  /** 新建时可选绑定的调度规则；留空表示自动选择。 */
+  /** 空字符串表示自动选择，编辑时省略则保留原规则。 */
   ruleId?: string
   localIp: string
   localPort: number
@@ -503,6 +564,7 @@ export interface CreateTunnelInput {
   hostname?: string
   proxyProtocol: boolean
   options?: TunnelOptions
+  autoStart?: boolean
 }
 
 export type UpdateTunnelInput = CreateTunnelInput
@@ -564,9 +626,12 @@ export type SelectionExcludeReason =
   | 'dns_target'
   | 'unreachable'
   | 'create_failed'
+  | 'liveness_failed'
 
 /** 某个候选节点在一次优选中的测试结果。latenciesMs 中 -1 表示该轮失败。 */
 export interface SelectionProbe {
+  providerKind?: string
+  premium?: boolean
   providerId: string
   providerName: string
   nodeId: string
@@ -586,6 +651,7 @@ export interface SelectionSummary {
   ruleId?: string
   ruleName?: string
   strategy: RuleStrategy
+  speedProbe?: RuleSpeedProbe
   rounds: number
   probeCount: number
   chosenNodeId?: string
@@ -603,6 +669,7 @@ export interface SelectionRecord {
   ruleId?: string
   ruleName?: string
   strategy: RuleStrategy
+  speedProbe?: RuleSpeedProbe
   rounds: number
   probes: SelectionProbe[]
   chosenNodeId?: string
@@ -610,6 +677,76 @@ export interface SelectionRecord {
   error?: string
   notified: boolean
   createdAt: string
+}
+
+export interface SelectionProgress {
+  version: number
+  stage: '' | 'collecting' | 'probing' | 'deploying'
+  record: SelectionRecord | null
+}
+
+export type ServiceMonitorStatus =
+  | 'reachable'
+  | 'unreachable'
+  | 'pending'
+  | 'not_running'
+  | 'starting'
+  | 'not_deployed'
+  | 'running'
+  | 'unprobeable'
+
+/** 一次隧道 TCPing 测活记录。 */
+export interface ServiceCheck {
+  time: string
+  up: boolean
+  latencyMs?: number
+  error?: string
+}
+
+/** 「服务状态」页中的一条隧道监控对象。checks 按时间从旧到新排列。 */
+export interface ServiceTunnelMonitor {
+  tunnelId: string
+  tunnelName: string
+  protocol: TunnelProtocol
+  providerId?: string
+  providerName?: string
+  nodeName?: string
+  remoteAddress?: string
+  probeAddress?: string
+  dnsCheck?: {
+    hostname: string
+    target?: string
+    server: string
+    proxied?: boolean
+    checkedAt?: string
+    synced: boolean
+    message?: string
+  }
+  ruleId?: string
+  ruleName?: string
+  intervalCron: string
+  livenessTrigger?: boolean
+  status: ServiceMonitorStatus
+  statusMessage?: string
+  probingSupported: boolean
+  latencyMs?: number
+  averageLatencyMs?: number
+  lastCheckedAt?: string
+  lastError?: string
+  uptimePercent: number
+  checks: ServiceCheck[]
+}
+
+/** GET /api/service-status：所有本软件隧道的运行状态与测活汇总。 */
+export interface ServiceStatus {
+  updatedAt: string
+  dnsCheckIntervalSeconds: number
+  monitors: ServiceTunnelMonitor[]
+  total: number
+  reachable: number
+  unreachable: number
+  pending: number
+  uptimePercent: number
 }
 
 /** 推送渠道订阅的事件。 */

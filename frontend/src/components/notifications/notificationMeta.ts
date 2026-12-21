@@ -20,7 +20,7 @@ export const NOTIFICATION_EVENT_OPTIONS: NotificationEventOption[] = [
   {
     value: 'node_selected',
     label: '节点优选结果',
-    description: '节点优选完成并切换隧道后推送。',
+    description: '推送节点优选结果及流量触发的切换或停止通知。',
   },
 ]
 

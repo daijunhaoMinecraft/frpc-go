@@ -29,3 +29,11 @@ export function formatBytes(value: number): string {
   const digits = scaled >= 100 ? 0 : scaled >= 10 ? 1 : unit === 0 ? 0 : 2
   return `${scaled.toFixed(digits)} ${byteUnits[unit]}`
 }
+
+/** 把字节/秒格式化为实时速率，例如 1.25 MiB/s。 */
+export function formatRate(bytesPerSecond: number): string {
+  if (!Number.isFinite(bytesPerSecond) || bytesPerSecond < 0) {
+    return '—'
+  }
+  return `${formatBytes(bytesPerSecond)}/s`
+}

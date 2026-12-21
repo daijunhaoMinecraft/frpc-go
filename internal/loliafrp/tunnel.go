@@ -123,6 +123,13 @@ func tunnelMatches(existing Tunnel, spec provider.TunnelSpec, nodeID int, protoc
 
 func managedTunnel(existing Tunnel, spec provider.TunnelSpec) provider.Tunnel {
 	result := toProviderTunnel(existing)
+	host := strings.TrimSpace(existing.NodeAddress)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	if validNodeHost(host) {
+		result.NodeHostname = host
+	}
 	protocol := strings.ToLower(strings.TrimSpace(spec.Protocol))
 	domain := strings.TrimSpace(spec.Hostname)
 	if result.RemoteAddress == "" {

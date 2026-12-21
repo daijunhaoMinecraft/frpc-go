@@ -12,6 +12,7 @@ import { NotificationsPage } from './pages/NotificationsPage'
 import { ProvidersPage } from './pages/ProvidersPage'
 import { RulesPage } from './pages/RulesPage'
 import { SelectionsPage } from './pages/SelectionsPage'
+import { ServiceStatusPage } from './pages/ServiceStatusPage'
 import { SettingsPage } from './pages/SettingsPage'
 import { TunnelPage } from './pages/TunnelPage'
 import './styles/app-shell.css'
@@ -38,7 +39,11 @@ function App() {
         <main className="app-content">
           {isMounted('dashboard') && (
             <div className="app-page" hidden={!isActive('dashboard')}>
-              <DashboardPage onOpenProviders={() => navigate('providers')} />
+              <DashboardPage
+                active={isActive('dashboard')}
+                onOpenProviders={() => navigate('providers')}
+                onOpenTunnels={() => navigate('tunnels')}
+              />
             </div>
           )}
           {isMounted('tunnels') && (
@@ -61,6 +66,14 @@ function App() {
               <SelectionsPage active={isActive('selections')} />
             </div>
           )}
+          {isMounted('status') && (
+            <div className="app-page" hidden={!isActive('status')}>
+              <ServiceStatusPage
+                active={isActive('status')}
+                onOpenTunnels={() => navigate('tunnels')}
+              />
+            </div>
+          )}
           {isMounted('providers') && (
             <div className="app-page" hidden={!isActive('providers')}>
               <ProvidersPage active={isActive('providers')} />
@@ -68,7 +81,7 @@ function App() {
           )}
           {isMounted('frp') && (
             <div className="app-page" hidden={!isActive('frp')}>
-              <FrpManagementPage />
+              <FrpManagementPage active={isActive('frp')} />
             </div>
           )}
           {isMounted('domains') && (

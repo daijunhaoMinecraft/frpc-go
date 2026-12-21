@@ -26,7 +26,7 @@ const useStyles = makeStyles({
   },
 })
 
-export function FrpManagementPage() {
+export function FrpManagementPage({ active }: { active: boolean }) {
   const classes = useStyles()
   const { data: system } = useRemoteData(api.system.get)
   const [clients, setClients] = useState<ClientRuntime[] | null>(null)
@@ -34,6 +34,7 @@ export function FrpManagementPage() {
   const [pending, setPending] = useState<{ kind: string; action: ClientAction } | null>(null)
   const [actionErrors, setActionErrors] = useState<Record<string, string>>({})
   const [releases, setReleases] = useState<Record<string, ReleaseState>>({})
+  const releaseRequests = useRef(new Map<string, number>())
   const pendingRef = useRef(pending)
   pendingRef.current = pending
 
@@ -67,14 +68,18 @@ export function FrpManagementPage() {
   }, [loadClients])
 
   const checkRelease = useCallback(async (kind: string) => {
+    const request = (releaseRequests.current.get(kind) ?? 0) + 1
+    releaseRequests.current.set(kind, request)
     setReleases((current) => ({ ...current, [kind]: { ...current[kind], checking: true, error: undefined } }))
     try {
       const data = await api.clients.release(kind)
+      if (releaseRequests.current.get(kind) !== request) return
       setReleases((current) => ({ ...current, [kind]: { data, checking: false } }))
     } catch (error) {
+      if (releaseRequests.current.get(kind) !== request) return
       setReleases((current) => ({
         ...current,
-        [kind]: { ...current[kind], checking: false, error: getErrorMessage(error) },
+        [kind]: { checking: false, error: getErrorMessage(error) },
       }))
     }
   }, [])
@@ -84,13 +89,13 @@ export function FrpManagementPage() {
     for (const kind of supportedKinds.split(',').filter(Boolean)) void checkRelease(kind)
   }, [checkRelease, supportedKinds])
 
-  // 自动检查更新：进入页面时检查一次，之后定时检查。
+  // 缓存页面重新激活时也重新获取发布包地址，使设置中变更的下载源立即反映到复制链接。
   useEffect(() => {
-    if (!supportedKinds) return
+    if (!active || !supportedKinds) return
     checkAll()
     const timer = window.setInterval(checkAll, AUTO_CHECK_INTERVAL)
     return () => window.clearInterval(timer)
-  }, [checkAll, supportedKinds])
+  }, [active, checkAll, supportedKinds])
 
   async function run(client: ClientRuntime, action: ClientAction) {
     setPending({ kind: client.kind, action })

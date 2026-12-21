@@ -24,6 +24,7 @@ const (
 )
 
 type AccountStore interface {
+	Settings() model.Settings
 	SaveProviderSession(model.Provider, []byte) (model.Provider, error)
 	ProviderSession(id string) []byte
 	ReplaceProviderSession(id string, previous, next []byte) error
@@ -92,7 +93,7 @@ func New(config Config) (*Service, error) {
 	service := &Service{
 		client:     client,
 		logger:     config.Logger,
-		runtime:    frpc.NewRuntime(dataDir, config.UserAgent, supportedArch(runtime.GOOS, runtime.GOARCH), client.getSoftwareRelease, config.Logger),
+		runtime:    frpc.NewRuntime(dataDir, config.UserAgent, supportedArch(runtime.GOOS, runtime.GOARCH), frpc.WithDownloadSettings(client.getSoftwareRelease, config.Providers.Settings), config.Logger),
 		runner:     frpc.NewProcessSet(),
 		accounts:   config.Providers,
 		challenges: make(map[string]*loginChallenge),

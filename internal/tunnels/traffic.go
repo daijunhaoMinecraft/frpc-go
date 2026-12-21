@@ -11,7 +11,7 @@ import (
 
 const trafficCheckInterval = time.Minute
 
-// accountBelowTrafficThreshold 检查账户剩余流量是否低于设置阈值。
+// accountBelowTrafficThreshold 检查账户剩余流量是否达到或低于设置阈值。
 // 未配置阈值、服务商不提供剩余流量或读取失败时返回 false，不阻断调度。
 func (s *Service) accountBelowTrafficThreshold(ctx context.Context, account model.Provider, threshold int64) (bool, int64) {
 	if threshold <= 0 {
@@ -22,10 +22,10 @@ func (s *Service) accountBelowTrafficThreshold(ctx context.Context, account mode
 		return false, 0
 	}
 	left := *detail.Traffic.LeftMiB
-	return left < threshold, left
+	return left <= threshold, left
 }
 
-// checkTrafficThreshold 定期检查当前受管隧道使用的账户；剩余流量低于阈值时
+// checkTrafficThreshold 定期检查当前受管隧道使用的账户；剩余流量不超过阈值时
 // 停止使用该账户，按当前规则重新优选并推送结果通知。
 func (s *Service) checkTrafficThreshold(ctx context.Context) {
 	threshold := s.store.Settings().TrafficThresholdMiB
@@ -45,7 +45,7 @@ func (s *Service) checkTrafficThreshold(ctx context.Context) {
 		return
 	}
 	left := *detail.Traffic.LeftMiB
-	if left >= threshold {
+	if left > threshold {
 		return
 	}
 	accountName := strings.TrimSpace(tunnel.ProviderName)
@@ -68,15 +68,15 @@ func (s *Service) checkTrafficThreshold(ctx context.Context) {
 		return
 	}
 	threshold = s.store.Settings().TrafficThresholdMiB
-	if threshold <= 0 || left >= threshold {
+	if threshold <= 0 || left > threshold {
 		return
 	}
 
-	s.logger.Printf("账户 %s 剩余流量 %d MiB 低于阈值 %d MiB，停止使用该账户并重新优选（隧道 %s）",
+	s.logger.Printf("账户 %s 剩余流量 %d MiB 不超过阈值 %d MiB，停止使用该账户并重新优选（隧道 %s）",
 		accountName, left, threshold, tunnelLabel(current))
 
 	if current.EffectiveNodeMode() == model.NodeModeManual {
-		reason := fmt.Sprintf("账户 %s 剩余流量 %d MiB 低于阈值 %d MiB，普通创建隧道无法自动重新优选，已停止隧道", accountName, left, threshold)
+		reason := fmt.Sprintf("账户 %s 剩余流量 %d MiB 不超过阈值 %d MiB，普通创建隧道无法自动重新优选，已停止隧道", accountName, left, threshold)
 		stopped, stopErr := s.stop(current.ID)
 		if stopErr != nil {
 			s.logger.Printf("停止低流量账户隧道 %s 失败: %v", current.ID, stopErr)
@@ -94,7 +94,9 @@ func (s *Service) checkTrafficThreshold(ctx context.Context) {
 		return
 	}
 
-	updated, deployErr := s.deployForTraffic(ctx, current)
+	s.trafficSelection = &model.SelectionRecord{}
+	defer func() { s.trafficSelection = nil }()
+	updated, deployErr := s.deployWithOptions(ctx, current, nil, selectionOptions{excludeAccountID: current.ProviderID})
 	if ctx.Err() != nil {
 		return
 	}
@@ -107,7 +109,7 @@ func (s *Service) checkTrafficThreshold(ctx context.Context) {
 				s.logger.Printf("重新优选失败后停止原隧道 %s 失败: %v", current.ID, stopErr)
 			} else {
 				stopped = true
-				stopResult.LastError = fmt.Sprintf("账户 %s 剩余流量低于阈值，重新优选失败：%v", accountName, deployErr)
+				stopResult.LastError = fmt.Sprintf("账户 %s 剩余流量达到或低于阈值，重新优选失败：%v", accountName, deployErr)
 				if saveErr := s.store.SaveTunnelRuntime(stopResult); saveErr != nil {
 					s.logger.Printf("保存重新优选失败状态 %s 失败: %v", current.ID, saveErr)
 				}
@@ -141,16 +143,16 @@ func (s *Service) checkTrafficThreshold(ctx context.Context) {
 	)
 }
 
-func (s *Service) deployForTraffic(ctx context.Context, tunnel model.Tunnel) (model.Tunnel, error) {
-	s.suppressSelectionNotify = true
-	defer func() { s.suppressSelectionNotify = false }()
-	return s.deploy(ctx, tunnel)
-}
-
 func (s *Service) notifyTrafficThreshold(ctx context.Context, title, description string) {
 	notifyCtx, cancel := context.WithTimeout(ctx, selectionNotifyTimeout)
 	defer cancel()
-	s.notifyEvent(notifyCtx, model.NotifyEventNodeSelected, title, description)
+	if s.notifyEvent(notifyCtx, model.NotifyEventNodeSelected, title, description) > 0 &&
+		s.trafficSelection != nil && s.trafficSelection.ID != "" {
+		s.trafficSelection.Notified = true
+		if _, err := s.store.SaveSelection(*s.trafficSelection); err != nil {
+			s.logger.Printf("保存流量切换推送状态失败: %v", err)
+		}
+	}
 }
 
 func trafficThresholdText(accountName string, leftMiB, thresholdMiB int64) string {

@@ -38,6 +38,79 @@ func TestRandomTunnelPortEndpoint(t *testing.T) {
 	}
 }
 
+func TestEditTunnelSelectAndClearRule(t *testing.T) {
+	data, server := newProviderTestServer(t)
+	rule, err := data.CreateRule(model.CreateRuleRequest{Name: "rule", Cron: "@every 1m", Strategy: "speed", NodeSelector: &model.RuleNodeSelector{Pattern: "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tunnel, err := data.CreateTunnel(model.CreateTunnelRequest{Name: "tcp", Protocol: "tcp", LocalIP: "127.0.0.1", LocalPort: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, test := range []struct{ field, want string }{
+		{`,"ruleId":"` + rule.ID + `"`, rule.ID},
+		{"", rule.ID},
+		{`,"ruleId":""`, ""},
+	} {
+		body := `{"name":"tcp","protocol":"tcp","localIp":"127.0.0.1","localPort":81,"nodeMode":"schedule"` + test.field + "}"
+		req := httptest.NewRequest(http.MethodPut, "/api/tunnels/"+tunnel.ID, strings.NewReader(body))
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, req)
+		saved, _ := data.TunnelByID(tunnel.ID)
+		if response.Code != http.StatusOK || saved.RuleID != test.want {
+			t.Fatalf("PUT %s 预期规则 %q，返回 %d %s", test.field, test.want, response.Code, response.Body)
+		}
+	}
+	for _, test := range []struct {
+		mode string
+		code int
+	}{{"current", 409}, {"reselect", 409}, {"bad", 400}} {
+		req := httptest.NewRequest(http.MethodPost, "/api/tunnels/"+tunnel.ID+"/restart", strings.NewReader(`{"mode":"`+test.mode+`"}`))
+		response := httptest.NewRecorder()
+		server.ServeHTTP(response, req)
+		if response.Code != test.code {
+			t.Fatalf("重启模式 %s 返回 %d", test.mode, response.Code)
+		}
+	}
+}
+
+func TestTunnelAutoStartEndpoint(t *testing.T) {
+	data, server := newProviderTestServer(t)
+	tunnel, err := data.CreateTunnel(model.CreateTunnelRequest{
+		Name: "auto", Protocol: "tcp", LocalIP: "127.0.0.1", LocalPort: 3389,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(
+		http.MethodPatch,
+		"/api/tunnels/"+tunnel.ID+"/auto-start",
+		strings.NewReader(`{"autoStart":true}`),
+	)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	server.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("PATCH auto-start 返回 %d: %s", response.Code, response.Body)
+	}
+	var updated model.Tunnel
+	if err := json.Unmarshal(response.Body.Bytes(), &updated); err != nil {
+		t.Fatal(err)
+	}
+	if !updated.AutoStart {
+		t.Fatalf("自启动设置未生效: %+v", updated)
+	}
+
+	bad := httptest.NewRequest(http.MethodPatch, "/api/tunnels/"+tunnel.ID+"/auto-start", strings.NewReader(`{}`))
+	bad.Header.Set("Content-Type", "application/json")
+	badResponse := httptest.NewRecorder()
+	server.ServeHTTP(badResponse, bad)
+	if badResponse.Code != http.StatusBadRequest {
+		t.Fatalf("缺少 autoStart 应返回 400，实际 %d: %s", badResponse.Code, badResponse.Body)
+	}
+}
+
 func TestCreateTunnelRuleBinding(t *testing.T) {
 	data, server := newProviderTestServer(t)
 	rule, err := data.CreateRule(model.CreateRuleRequest{

@@ -17,29 +17,33 @@ import (
 	"frpc-go/internal/dns"
 	"frpc-go/internal/localports"
 	"frpc-go/internal/model"
+	"frpc-go/internal/monitor"
 	"frpc-go/internal/notify"
 	"frpc-go/internal/provider"
 	"frpc-go/internal/rules"
 	"frpc-go/internal/store"
+	"frpc-go/internal/telemetry"
 	"frpc-go/internal/tunnels"
 )
 
 const maxJSONBody = 1 << 20
 
 // New 创建 Gin 引擎，挂载与具体 frp 服务商无关的 REST API，并托管 frontend/dist。
-func New(data *store.Store, logger *log.Logger, distDir string, providers *provider.Manager, ruleService *rules.Service, tunnelService *tunnels.Service) *gin.Engine {
+func New(data *store.Store, logger *log.Logger, distDir string, providers *provider.Manager, ruleService *rules.Service, tunnelService *tunnels.Service, telemetryService *telemetry.Service) *gin.Engine {
 	gin.EnableJsonDecoderDisallowUnknownFields()
 
 	router := gin.New()
 	router.Use(gin.Logger(), gin.Recovery(), corsMiddleware(), securityHeaders())
 	router.HandleMethodNotAllowed = true
 
-	api := &API{store: data, logger: logger, distDir: distDir, providers: providers, rules: ruleService, tunnels: tunnelService}
+	api := &API{store: data, logger: logger, distDir: distDir, providers: providers, rules: ruleService, tunnels: tunnelService, telemetry: telemetryService}
 	group := router.Group("/api")
 	group.Use(limitJSONBody(maxJSONBody))
 	{
 		group.GET("/health", api.health)
 		group.GET("/system", api.getSystem)
+		group.GET("/service-status", api.getServiceStatus)
+		group.POST("/service-status/:id/refresh", api.refreshServiceStatus)
 		group.GET("/local-ports", api.listLocalPorts)
 		group.GET("/clients", api.listClients)
 		group.POST("/clients/:kind", api.installClient)
@@ -65,6 +69,7 @@ func New(data *store.Store, logger *log.Logger, distDir string, providers *provi
 		group.DELETE("/providers/:id/tunnels/:tunnelId", api.deleteProviderTunnel)
 		group.GET("/providers/:id/nodes", api.listProviderNodes)
 		group.GET("/traffic-overview", api.getTrafficOverview)
+		group.GET("/dashboard/live", api.getDashboardLive)
 		group.GET("/nodes", api.listNodes)
 
 		group.POST("/provider-auth-requests", api.createProviderAuthRequest)
@@ -90,6 +95,7 @@ func New(data *store.Store, logger *log.Logger, distDir string, providers *provi
 		group.DELETE("/domains/:id", api.deleteDomain)
 
 		group.GET("/selections", api.listSelections)
+		group.GET("/selections/live", api.liveSelections)
 		group.GET("/selections/:id", api.getSelection)
 		group.DELETE("/selections/:id", api.deleteSelection)
 		group.DELETE("/selections", api.clearSelections)
@@ -120,7 +126,9 @@ func New(data *store.Store, logger *log.Logger, distDir string, providers *provi
 		group.PUT("/tunnels/:id", api.editTunnel)
 		group.DELETE("/tunnels/:id", api.deleteTunnel)
 		group.POST("/tunnels/:id/start", api.startTunnel)
+		group.POST("/tunnels/:id/restart", api.restartTunnel)
 		group.POST("/tunnels/:id/stop", api.stopTunnel)
+		group.PATCH("/tunnels/:id/auto-start", api.setTunnelAutoStart)
 	}
 
 	router.NoRoute(api.serveNoRoute)
@@ -135,6 +143,7 @@ type API struct {
 	providers *provider.Manager
 	rules     *rules.Service
 	tunnels   *tunnels.Service
+	telemetry *telemetry.Service
 }
 
 func (a *API) health(c *gin.Context) {
@@ -146,6 +155,32 @@ func (a *API) health(c *gin.Context) {
 
 func (a *API) getSystem(c *gin.Context) {
 	c.JSON(http.StatusOK, provider.CurrentSystem())
+}
+
+func (a *API) getServiceStatus(c *gin.Context) {
+	c.JSON(http.StatusOK, monitor.Snapshot(a.store, a.providers))
+}
+
+func (a *API) refreshServiceStatus(c *gin.Context) {
+	var req struct {
+		DNS  bool `json:"dns"`
+		Node bool `json:"node"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		abortError(c, http.StatusBadRequest, "invalid_json", "请指定要刷新的状态")
+		return
+	}
+	if err := monitor.New(a.store, a.providers, a.logger).Refresh(c.Request.Context(), c.Param("id"), req.DNS, req.Node); err != nil {
+		a.respondStoreError(c, err)
+		return
+	}
+	a.getServiceStatus(c)
+}
+
+func (a *API) getDashboardLive(c *gin.Context) {
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+	defer cancel()
+	c.JSON(http.StatusOK, a.telemetry.Snapshot(ctx))
 }
 
 func (a *API) listLocalPorts(c *gin.Context) {
@@ -995,10 +1030,17 @@ func (a *API) updateTunnel(c *gin.Context) {
 }
 
 func (a *API) editTunnel(c *gin.Context) {
-	var req model.EditTunnelRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	var body struct {
+		model.EditTunnelRequest
+		RuleID *string `json:"ruleId"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
 		abortError(c, http.StatusBadRequest, "invalid_json", "请求体必须是合法的 JSON，且不能包含未知字段")
 		return
+	}
+	req := body.EditTunnelRequest
+	if body.RuleID != nil {
+		req.RuleID, req.RuleIDProvided = *body.RuleID, true
 	}
 	tunnel, err := a.tunnels.Update(c.Request.Context(), c.Param("id"), req)
 	if err != nil {
@@ -1017,12 +1059,46 @@ func (a *API) startTunnel(c *gin.Context) {
 	c.JSON(http.StatusOK, tunnel)
 }
 
+func (a *API) restartTunnel(c *gin.Context) {
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if c.Request.ContentLength != 0 && c.ShouldBindJSON(&req) != nil ||
+		req.Mode != "" && req.Mode != "current" && req.Mode != "reselect" {
+		abortError(c, http.StatusBadRequest, "validation_error", "重启模式必须是 current 或 reselect")
+		return
+	}
+	tunnel, err := a.tunnels.Restart(c.Request.Context(), c.Param("id"), req.Mode == "reselect")
+	if err != nil {
+		a.respondStoreError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, tunnel)
+}
+
 func (a *API) stopTunnel(c *gin.Context) {
 	tunnel, err := a.tunnels.Stop(c.Param("id"))
 	if err != nil {
 		a.respondStoreError(c, err)
 		return
 	}
+	c.JSON(http.StatusOK, tunnel)
+}
+
+func (a *API) setTunnelAutoStart(c *gin.Context) {
+	var req struct {
+		AutoStart *bool `json:"autoStart"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || req.AutoStart == nil {
+		abortError(c, http.StatusBadRequest, "invalid_json", "请求体必须是包含 autoStart 布尔值的合法 JSON")
+		return
+	}
+	tunnel, err := a.tunnels.SetAutoStart(c.Param("id"), *req.AutoStart)
+	if err != nil {
+		a.respondStoreError(c, err)
+		return
+	}
+	a.logger.Printf("隧道自启动设置已更新: %s (%s) -> %v", tunnel.Name, tunnel.ID, tunnel.AutoStart)
 	c.JSON(http.StatusOK, tunnel)
 }
 
@@ -1086,8 +1162,20 @@ func (a *API) logTunnel(tunnel model.Tunnel) {
 
 func (a *API) logRule(rule model.Rule) {
 	a.logger.Printf("已创建节点调度规则: %s (%s)", rule.Name, rule.ID)
-	a.logger.Printf("  检测计划: %s", rule.Cron)
-	a.logger.Printf("  检测方式: %s", ruleStrategyLabel(rule.Strategy))
+	if rule.ScheduleEnabled {
+		a.logger.Printf("  定时触发: %s", rule.Cron)
+	} else {
+		a.logger.Printf("  定时触发: 关闭")
+	}
+	if rule.LivenessEnabled {
+		a.logger.Printf("  存活检测: %s", rule.LivenessCron)
+	} else {
+		a.logger.Printf("  存活检测: 关闭")
+	}
+	a.logger.Printf("  节点选择方式: %s", ruleStrategyLabel(rule.Strategy))
+	if rule.Strategy == model.RuleStrategySpeed {
+		a.logger.Printf("  速度检测方式: %s", speedProbeLabel(rule.EffectiveSpeedProbe()))
+	}
 	names := make([]string, 0, len(rule.Nodes))
 	for _, node := range rule.Nodes {
 		names = append(names, node.ProviderName+"/"+node.NodeName)
@@ -1098,13 +1186,20 @@ func (a *API) logRule(rule model.Rule) {
 
 func ruleStrategyLabel(strategy string) string {
 	switch strategy {
-	case model.RuleStrategyAvailability:
-		return "节点可用性检测"
+	case model.RuleStrategyRandom:
+		return "随机选择"
 	case model.RuleStrategySpeed:
-		return "连接速度测试（选择最快节点）"
+		return "连接速度（选择延迟最低的节点）"
 	default:
 		return strategy
 	}
+}
+
+func speedProbeLabel(probe string) string {
+	if probe == model.RuleSpeedProbePing {
+		return "Ping"
+	}
+	return "TCPing"
 }
 
 func (a *API) respondStoreError(c *gin.Context, err error) {

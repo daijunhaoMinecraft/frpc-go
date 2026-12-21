@@ -1,5 +1,7 @@
 import {
   DataUsageRegular,
+  ArrowDownloadRegular,
+  GlobeSearchRegular,
   PaintBrushRegular,
   WindowConsoleRegular,
 } from '@fluentui/react-icons'
@@ -7,6 +9,8 @@ import {
 import { PageHeader } from '../components/PageHeader'
 import { AboutSettings } from '../components/settings/AboutSettings'
 import { AppearanceSettings } from '../components/settings/AppearanceSettings'
+import { DNSCheckSettings } from '../components/settings/DNSCheckSettings'
+import { GitHubDownloadSettings } from '../components/settings/GitHubDownloadSettings'
 import { RuntimeSettings } from '../components/settings/RuntimeSettings'
 import { TrafficThresholdSettings } from '../components/settings/TrafficThresholdSettings'
 import '../styles/settings.css'
@@ -27,7 +31,15 @@ export function SettingsPage() {
             <RuntimeSettings />
           </section>
           <section className="settings-panel">
-            <h2><DataUsageRegular />账户流量保护</h2>
+            <h2><ArrowDownloadRegular />GitHub 下载</h2>
+            <GitHubDownloadSettings />
+          </section>
+          <section className="settings-panel">
+            <h2><GlobeSearchRegular />DNS 检查</h2>
+            <DNSCheckSettings />
+          </section>
+          <section className="settings-panel">
+            <h2><DataUsageRegular />节点调度与流量保护</h2>
             <TrafficThresholdSettings />
           </section>
         </div>

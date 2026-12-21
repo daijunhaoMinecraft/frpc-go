@@ -1,5 +1,4 @@
 import { InfoRegular } from '@fluentui/react-icons'
-import { version } from '../../../package.json'
 
 export function AboutSettings() {
   return (
@@ -7,7 +6,7 @@ export function AboutSettings() {
       <h2><InfoRegular />关于</h2>
       <div className="about-product">
         <img alt="" src="/favicon.svg" width="46" height="46" />
-        <div><strong>frpc 控制台</strong><span>版本 {version}</span></div>
+        <div><strong>frpc 控制台</strong><span>版本 {import.meta.env.VITE_APP_VERSION}</span></div>
       </div>
       <dl>
         <div><dt>前端</dt><dd>React 19 · Fluent UI v9 · Vite 8</dd></div>

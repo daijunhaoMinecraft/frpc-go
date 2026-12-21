@@ -25,13 +25,29 @@ import type { FrpcRule, RuleStrategy } from '../api/types'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
 import { AddRuleDialog } from '../components/rules/AddRuleDialog'
-import { DEFAULT_RULE_PING_COUNT, getRuleStrategyLabel } from '../components/rules/ruleMeta'
+import {
+  DEFAULT_RULE_PING_COUNT,
+  groupRuleNodes,
+  getRuleStrategyLabel,
+  getSpeedProbeLabel,
+} from '../components/rules/ruleMeta'
 import { formatSchedule } from '../components/rules/ruleSchedule'
+
+function formatRuleTriggers(rule: FrpcRule): string[] {
+  const items: string[] = []
+  if (rule.scheduleEnabled && rule.cron) {
+    items.push(`定时 · ${formatSchedule(rule.cron)}`)
+  }
+  if (rule.livenessEnabled && rule.livenessCron) {
+    items.push(`存活检测 · ${formatSchedule(rule.livenessCron)}`)
+  }
+  return items.length > 0 ? items : ['仅手动触发']
+}
 import { useRemoteData } from '../hooks/useRemoteData'
 import { formatDateTime } from '../utils/date'
 
 const STRATEGY_COLORS: Record<RuleStrategy, 'success' | 'informative'> = {
-  availability: 'informative',
+  random: 'informative',
   speed: 'success',
 }
 
@@ -283,11 +299,14 @@ export function RulesPage({ active }: RulesPageProps) {
         <EmptyState
           icon={<BranchRegular aria-hidden="true" />}
           title="还没有调度规则"
-          description="新建规则后，可为隧道指定候选节点和检测时间。"
+          description="新建规则后，可为隧道指定候选节点、节点选择方式和更新检测计划。"
         />
       ) : (
         <div className={classes.cards}>
           {rules.map((rule) => {
+            const groups = groupRuleNodes(rule.nodes)
+            const scopedIds = rule.nodeSelector?.providerIds ??
+              (rule.nodeSelector?.providerId ? [rule.nodeSelector.providerId] : [])
             const providerCount = new Set(
               rule.nodes.map((node) => node.providerId),
             ).size
@@ -303,19 +322,31 @@ export function RulesPage({ active }: RulesPageProps) {
                   <Badge appearance="tint" color={rule.nodeSelector ? 'brand' : 'informative'}>
                     {rule.nodeSelector ? '自动匹配' : '手动选择'}
                   </Badge>
-                  <Badge appearance="outline" color="informative">
-                    Ping {rule.pingCount || DEFAULT_RULE_PING_COUNT} 次
-                  </Badge>
+                  {rule.strategy === 'speed' ? (
+                    <Badge appearance="outline" color="informative">
+                      {getSpeedProbeLabel(rule.speedProbe)} {rule.pingCount || DEFAULT_RULE_PING_COUNT} 次
+                    </Badge>
+                  ) : null}
                 </div>
 
                 <dl className={classes.stats}>
                   <div className={classes.stat}>
-                    <dt><Text size={200} className={classes.statLabel}>更新与检测</Text></dt>
-                    <dd className={classes.statValue}><Text size={300} weight="semibold">{formatSchedule(rule.cron)}</Text></dd>
+                    <dt>
+                      <Text size={200} className={classes.statLabel}>
+                        触发选项
+                      </Text>
+                    </dt>
+                    <dd className={classes.statValue}>
+                      {formatRuleTriggers(rule).map((label) => (
+                        <div key={label}>
+                          <Text size={300} weight="semibold">{label}</Text>
+                        </div>
+                      ))}
+                    </dd>
                   </div>
                   <div className={classes.stat}>
                     <dt><Text size={200} className={classes.statLabel}>节点</Text></dt>
-                    <dd className={classes.statValue}><Text size={300} weight="semibold">{rule.nodes.length}</Text></dd>
+                    <dd className={classes.statValue}><Text size={300} weight="semibold">{groups.length}</Text></dd>
                   </div>
                   <div className={classes.stat}>
                     <dt><Text size={200} className={classes.statLabel}>账户</Text></dt>
@@ -333,9 +364,7 @@ export function RulesPage({ active }: RulesPageProps) {
                       </dd>
                       <dt className={classes.selectorKey}>服务商</dt>
                       <dd className={classes.selectorValue}>
-                        {rule.nodeSelector.providerId
-                          ? rule.nodes[0]?.providerName ?? rule.nodeSelector.providerId
-                          : '全部服务商'}
+                        {scopedIds.length ? scopedIds.map((id) => rule.nodes.find((node) => node.providerId === id)?.providerName ?? id).join('、') : '全部账户'}
                         {rule.nodeSelector.onlineOnly ? ' · 仅在线节点' : ''}
                       </dd>
                       <dt className={classes.selectorKey}>名称正则</dt>
@@ -361,18 +390,18 @@ export function RulesPage({ active }: RulesPageProps) {
                 <div className={classes.section}>
                   <Text size={200} weight="semibold" className={classes.sectionTitle}>当前节点池</Text>
                   <div className={classes.badges}>
-                    {rule.nodes.slice(0, 8).map((node) => (
+                    {groups.slice(0, 8).map((group) => (
                       <Badge
-                        key={`${node.providerId}:${node.nodeId}`}
+                        key={`${group[0].providerId}:${group[0].nodeId}`}
                         appearance="outline"
                         color="informative"
                       >
-                        {node.providerName} · {node.nodeName}
+                        {group.map((node) => node.providerName).join('、')} · {group[0].nodeName}
                       </Badge>
                     ))}
-                    {rule.nodes.length > 8 ? (
+                    {groups.length > 8 ? (
                       <Badge appearance="outline" color="informative">
-                        +{rule.nodes.length - 8}
+                        +{groups.length - 8}
                       </Badge>
                     ) : null}
                     {rule.nodes.length === 0 ? (

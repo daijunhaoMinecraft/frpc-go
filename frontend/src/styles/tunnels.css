@@ -283,6 +283,106 @@
   overflow-wrap: anywhere;
 }
 
+/* Fluent 的组合框与字段默认有最小内容宽度，不能由最长选项撑宽滚动区。 */
+.fui-DialogSurface.tunnel-editor {
+  display: flex;
+  flex-direction: column;
+  width: min(720px, 100vw - 24px);
+  min-width: 0;
+  max-width: 720px;
+  height: min(780px, 100dvh - 28px);
+  max-height: calc(100dvh - 28px);
+  overflow: hidden;
+}
+
+.tunnel-editor :is(form, .fui-DialogBody, .fui-DialogContent, .fui-Field, .fui-Combobox, .fui-Select, .fui-Input, .fui-Textarea, .fui-MessageBar, input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.tunnel-editor .fui-Field {
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.tunnel-editor .fui-DialogContent {
+  margin: 0;
+  padding: 2px 8px 12px 2px;
+  overscroll-behavior: contain;
+  grid-auto-rows: max-content;
+}
+
+.tunnel-editor .fui-MessageBar {
+  white-space: normal;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  grid-template-areas: "icon body body" "actions actions actions";
+  row-gap: 0;
+  padding-block: 9px;
+  align-items: start;
+  height: auto;
+}
+
+.tunnel-editor .fui-MessageBarBody {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tunnel-editor .fui-MessageBar > .fui-Button {
+  grid-area: actions;
+  justify-self: start;
+  margin-top: 4px;
+}
+
+.tunnel-editor .fui-MessageBar__bottomReflowSpacer {
+  display: none;
+}
+
+.tunnel-editor[data-deploying='true'] .fui-DialogContent > :not(.tunnel-editor-progress) {
+  display: none;
+}
+
+.tunnel-editor[data-deploying='true'] .fui-DialogContent {
+  grid-template-rows: minmax(0, 1fr);
+  padding-inline: 2px;
+}
+
+.tunnel-editor-progress {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 0;
+}
+
+.tunnel-editor-progress .selection-live {
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+.tunnel-editor-progress .selection-live .selections-table-wrap {
+  max-height: none;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.tunnel-editor .fui-DialogActions {
+  display: flex;
+  flex-direction: row;
+  flex-shrink: 0;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.tunnel-editor .fui-DialogActions .fui-Button {
+  width: auto;
+  flex: 0 0 auto;
+}
+
+@media (max-width: 560px) {
+  .fui-DialogSurface.tunnel-editor { padding: 14px; }
+}
+
 /* 「新建/编辑隧道」弹窗中的开关型选项 */
 .tunnel-option {
   display: inline-flex;

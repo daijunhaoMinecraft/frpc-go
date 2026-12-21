@@ -583,10 +583,16 @@ func (m *Manager) collectRunningProcesses(providerID string) ([]ProcessRun, []Ad
 			if providerID != "" && process.ProviderID != providerID {
 				continue
 			}
+			var startedAt *time.Time
+			if process.StartedAt != nil {
+				value := *process.StartedAt
+				startedAt = &value
+			}
 			runs = append(runs, ProcessRun{
 				ProviderID: process.ProviderID,
 				PID:        process.PID,
 				State:      process.State,
+				StartedAt:  startedAt,
 				TunnelIDs:  append([]string(nil), process.TunnelIDs...),
 			})
 		}

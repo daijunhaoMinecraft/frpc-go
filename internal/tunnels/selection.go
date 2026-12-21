@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"net"
 	"slices"
 	"strconv"
@@ -37,6 +38,7 @@ type nodeKey struct{ accountID, nodeID string }
 // candidate 是本次优选的一个候选节点，以及它的探测结果与排除原因。
 type candidate struct {
 	node          provider.NodeWithProvider
+	host          string
 	address       string
 	latencies     []int // 按轮次排列的毫秒延迟；-1 表示该轮失败，未被测试时为 nil
 	excluded      string
@@ -60,6 +62,16 @@ type candidateGroup struct {
 	candidates []*candidate
 }
 
+// selectionOptions 控制单次优选的附加排除条件（例如存活检测失败时排除当前节点）。
+type selectionOptions struct {
+	restart             bool
+	excludeAccountID    string
+	excludeProviderID   string
+	excludeProviderKind string
+	excludeNodeID       string
+	excludeReason       string
+}
+
 // selectionPlan 保存一次优选的探测结果和按中位数排序后的候选组。
 type selectionPlan struct {
 	record     model.SelectionRecord
@@ -68,10 +80,11 @@ type selectionPlan struct {
 	manual     bool
 }
 
-// selectNode 按规则筛选候选节点，校验隧道要求并执行多轮 TCP 延迟探测后选出最终节点。
+// selectNode 按规则筛选候选节点，校验隧道要求并按节点选择方式选出最终节点。
 // 每次尝试都会保存一条优选记录，并按渠道订阅情况推送通知；记录与推送失败不影响节点选择。
 func (s *Service) selectNode(ctx context.Context, tunnel model.Tunnel, rule model.Rule, requireComplete bool, domain model.Domain) (provider.NodeWithProvider, error) {
-	plan, err := s.prepareSelection(ctx, tunnel, rule, requireComplete, domain)
+	defer s.progress.clear()
+	plan, err := s.prepareSelection(ctx, tunnel, rule, requireComplete, domain, selectionOptions{})
 	if err != nil {
 		return provider.NodeWithProvider{}, err
 	}
@@ -80,22 +93,32 @@ func (s *Service) selectNode(ctx context.Context, tunnel model.Tunnel, rule mode
 	return chosen.node, nil
 }
 
-// prepareSelection 收集候选、执行要求校验和多轮 TCP 探测，并按中位数生成创建顺序。
-func (s *Service) prepareSelection(ctx context.Context, tunnel model.Tunnel, rule model.Rule, requireComplete bool, domain model.Domain) (selectionPlan, error) {
+// prepareSelection 收集候选、执行要求校验，并按随机或连接速度方式生成创建顺序。
+func (s *Service) prepareSelection(ctx context.Context, tunnel model.Tunnel, rule model.Rule, requireComplete bool, domain model.Domain, opts selectionOptions) (selectionPlan, error) {
 	fetchCtx, cancel := context.WithTimeout(ctx, 25*time.Second)
 	defer cancel()
 
-	rounds := rule.EffectivePingCount()
+	strategy := selectionStrategy(rule.Strategy)
+	rounds := 0
+	speedProbe := ""
+	if strategy == model.RuleStrategySpeed {
+		rounds = rule.EffectivePingCount()
+		speedProbe = rule.EffectiveSpeedProbe()
+	}
 	record := model.SelectionRecord{
 		TunnelID:   tunnel.ID,
 		TunnelName: tunnel.Name,
 		RuleID:     rule.ID,
 		RuleName:   rule.Name,
-		Strategy:   selectionStrategy(rule.Strategy),
+		Strategy:   strategy,
+		SpeedProbe: speedProbe,
 		Rounds:     rounds,
 		Probes:     []model.SelectionProbe{},
 	}
 	manual := tunnel.EffectiveNodeMode() == model.NodeModeManual
+	if !manual {
+		s.progress.publish("collecting", record, nil)
+	}
 	fail := func(pool candidatePool, err error) (selectionPlan, error) {
 		if !manual {
 			s.failSelection(ctx, record, pool.candidates, err)
@@ -103,12 +126,29 @@ func (s *Service) prepareSelection(ctx context.Context, tunnel model.Tunnel, rul
 		return selectionPlan{record: record, candidates: pool.candidates, manual: manual}, err
 	}
 
-	pool, err := s.collectCandidates(fetchCtx, tunnel, rule)
+	pool, err := s.collectCandidatesExcept(fetchCtx, tunnel, rule, opts.excludeAccountID)
 	if err != nil {
 		return fail(pool, err)
 	}
 
 	missingDNSTarget := s.applyRequirements(fetchCtx, tunnel, domain, pool.candidates)
+	if opts.excludeNodeID != "" {
+		reason := strings.TrimSpace(opts.excludeReason)
+		if reason == "" {
+			reason = "存活检测失败，已自动排除当前节点"
+		}
+		for _, entry := range pool.candidates {
+			if entry.excluded != "" {
+				continue
+			}
+			sameAccountNode := entry.node.ProviderID == opts.excludeProviderID && entry.node.ID == opts.excludeNodeID
+			samePhysicalNode := opts.excludeProviderKind != "" && entry.node.ProviderKind == opts.excludeProviderKind && entry.node.ID == opts.excludeNodeID
+			if sameAccountNode || samePhysicalNode {
+				entry.excluded = model.ExcludeLivenessFailed
+				entry.excludeReason = reason
+			}
+		}
+	}
 
 	// 运行中复查时，候选账户读取失败会延后本次调度，沿用原有语义。
 	if pool.listErr != nil && (requireComplete || countViable(pool.candidates) == 0) {
@@ -123,7 +163,7 @@ func (s *Service) prepareSelection(ctx context.Context, tunnel model.Tunnel, rul
 			return fail(pool, &provider.ValidationError{Message: "普通创建无法使用所选节点：" + reason})
 		}
 		if len(pool.candidates) == 0 && len(pool.trafficBlocked) > 0 {
-			return fail(pool, &provider.ValidationError{Message: "账户剩余流量低于阈值，已暂停使用：" + strings.Join(pool.trafficBlocked, "、")})
+			return fail(pool, &provider.ValidationError{Message: "账户剩余流量不超过阈值，已暂停使用：" + strings.Join(pool.trafficBlocked, "、")})
 		}
 		if !pool.hasClient {
 			return fail(pool, &provider.ConflictError{Message: "没有可用的服务商账户或适用于当前系统的 frpc"})
@@ -158,22 +198,56 @@ func (s *Service) prepareSelection(ctx context.Context, tunnel model.Tunnel, rul
 		}, nil
 	}
 
-	probeCandidates(ctx, pool.candidates, rounds)
+	if strategy == model.RuleStrategyRandom {
+		groups, err := randomCandidateGroups(pool.candidates)
+		if err != nil {
+			return fail(pool, err)
+		}
+		prioritizePremium(groups, s.store.Settings().PreferPremiumNodes)
+		return selectionPlan{record: record, candidates: pool.candidates, groups: groups}, nil
+	}
+
+	s.progress.publish("probing", record, pool.candidates)
+	probeCandidates(ctx, pool.candidates, rounds, speedProbe, s.progress.measured)
 	if err := ctx.Err(); err != nil {
 		return fail(pool, err)
 	}
 
-	markUnreachable(pool.candidates, nil)
+	markUnreachable(pool.candidates, speedProbe)
 	groups, err := rankCandidateGroups(tunnel, record.Strategy, pool.candidates)
 	if err != nil {
 		return fail(pool, err)
 	}
+	prioritizePremium(groups, s.store.Settings().PreferPremiumNodes)
 	return selectionPlan{record: record, candidates: pool.candidates, groups: groups}, nil
+}
+
+// 保持各档内的随机或测速顺序，普通节点留作高级节点创建失败后的候选。
+func prioritizePremium(groups []candidateGroup, enabled bool) {
+	if !enabled {
+		return
+	}
+	isPremium := func(g candidateGroup) bool {
+		return slices.ContainsFunc(g.candidates, func(c *candidate) bool { return c.node.Premium })
+	}
+	slices.SortStableFunc(groups, func(a, b candidateGroup) int {
+		if isPremium(a) == isPremium(b) {
+			return 0
+		}
+		if isPremium(a) {
+			return -1
+		}
+		return 1
+	})
 }
 
 // collectCandidates 按规则、跟随端口的账户节点锁定和账户能力收集候选节点。
 // 返回的节点只经过账户与规则筛选，协议、在线状态、端口等隧道要求由 applyRequirements 逐项校验。
 func (s *Service) collectCandidates(ctx context.Context, tunnel model.Tunnel, rule model.Rule) (candidatePool, error) {
+	return s.collectCandidatesExcept(ctx, tunnel, rule, "")
+}
+
+func (s *Service) collectCandidatesExcept(ctx context.Context, tunnel model.Tunnel, rule model.Rule, excludedAccount string) (candidatePool, error) {
 	switch tunnel.EffectiveNodeMode() {
 	case model.NodeModeMatch:
 		return s.collectFollowedNodeCandidate(ctx, tunnel)
@@ -202,7 +276,11 @@ func (s *Service) collectCandidates(ctx context.Context, tunnel model.Tunnel, ru
 
 	for _, account := range s.store.Providers() {
 		if rule.ID != "" && rule.NodeSelector == nil && !accounts[account.ID] ||
-			rule.NodeSelector != nil && rule.NodeSelector.ProviderID != "" && rule.NodeSelector.ProviderID != account.ID {
+			rule.NodeSelector != nil && !rule.NodeSelector.IncludesProvider(account.ID) {
+			continue
+		}
+		if account.ID == excludedAccount {
+			pool.trafficBlocked = append(pool.trafficBlocked, account.Name)
 			continue
 		}
 		if !s.providers.CanProvisionTunnel(account.ID) {
@@ -261,7 +339,7 @@ func (s *Service) collectManualNodeCandidate(ctx context.Context, tunnel model.T
 	}
 	if threshold := s.store.Settings().TrafficThresholdMiB; threshold > 0 {
 		if low, left := s.accountBelowTrafficThreshold(ctx, account, threshold); low {
-			return pool, &provider.ValidationError{Message: fmt.Sprintf("账户 %s 剩余流量 %d MiB 低于阈值 %d MiB，无法使用所选节点", account.Name, left, threshold)}
+			return pool, &provider.ValidationError{Message: fmt.Sprintf("账户 %s 剩余流量 %d MiB 不超过阈值 %d MiB，无法使用所选节点", account.Name, left, threshold)}
 		}
 	}
 	nodes, err := s.providers.Nodes(ctx, account.ID)
@@ -310,7 +388,7 @@ func (s *Service) collectFollowedNodeCandidate(ctx context.Context, tunnel model
 	}
 	if threshold := s.store.Settings().TrafficThresholdMiB; threshold > 0 {
 		if low, left := s.accountBelowTrafficThreshold(ctx, account, threshold); low {
-			return pool, &provider.ValidationError{Message: fmt.Sprintf("跟随目标隧道所属账户 %s 剩余流量 %d MiB 低于阈值 %d MiB，请先重新启动目标隧道", account.Name, left, threshold)}
+			return pool, &provider.ValidationError{Message: fmt.Sprintf("跟随目标隧道所属账户 %s 剩余流量 %d MiB 不超过阈值 %d MiB，请先重新启动目标隧道", account.Name, left, threshold)}
 		}
 	}
 	pool.hasClient = true
@@ -334,11 +412,14 @@ func (s *Service) collectFollowedNodeCandidate(ctx context.Context, tunnel model
 	return pool, &provider.ValidationError{Message: "跟随目标隧道的节点已不可用，已跳过启动"}
 }
 
-// newCandidate 组装候选节点，并记录可用于 TCP 探测的公开地址。
+// newCandidate 组装候选节点，并记录可用于 Ping/TCPing 探测的公开主机与地址。
 func newCandidate(node provider.NodeWithProvider) *candidate {
 	entry := &candidate{node: node}
+	if usableHost(node.Hostname) {
+		entry.host = node.Hostname
+	}
 	port, err := strconv.Atoi(node.Port)
-	if err == nil && port > 0 && port <= 65535 && usableHost(node.Hostname) {
+	if err == nil && port > 0 && port <= 65535 && entry.host != "" {
 		entry.address = net.JoinHostPort(node.Hostname, node.Port)
 	}
 	return entry
@@ -364,69 +445,108 @@ func viableCandidate(candidates []*candidate) *candidate {
 	return nil
 }
 
-// probeCandidates 对通过隧道要求且拥有公开地址的候选节点执行指定轮数的 TCP 连接探测。
-// 未被测试或测试失败的轮次保留 -1，保证每个被测候选的 LatenciesMs 长度总是 rounds。
-func probeCandidates(ctx context.Context, candidates []*candidate, rounds int) {
-	budget := selectionProbeBudget
-	if needed := time.Duration(rounds)*selectionRoundTimeout + time.Second; needed > budget {
-		budget = needed
-	}
+// probeCandidates 将同一物理节点上相同的探测目标合并，分别保留账户的创建资格和失败原因。
+func probeCandidates(ctx context.Context, candidates []*candidate, rounds int, probeType string, measured func([]int, int)) {
+	budget := max(selectionProbeBudget, time.Duration(rounds)*selectionRoundTimeout+time.Second)
 	probeCtx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
-	testable := make([]*candidate, 0, len(candidates))
-	for _, entry := range candidates {
-		if entry.excluded != "" || entry.address == "" {
+	type probeKey struct{ physical, target string }
+	targets := make(map[probeKey][]int)
+	for i, entry := range candidates {
+		target := entry.address
+		if probeType == model.RuleSpeedProbePing {
+			target = entry.host
+		}
+		if entry.excluded != "" || target == "" {
 			continue
 		}
+		key := probeKey{physicalNodeKey(entry), target}
+		targets[key] = append(targets[key], i)
 		entry.latencies = make([]int, rounds)
-		for round := range entry.latencies {
-			entry.latencies[round] = -1
+		for n := range entry.latencies {
+			entry.latencies[n] = -1
 		}
-		testable = append(testable, entry)
 	}
-	if len(testable) == 0 {
-		return
-	}
-	for round := 0; round < rounds; round++ {
-		if probeCtx.Err() != nil {
-			return
+	for round := 0; round < rounds && probeCtx.Err() == nil; round++ {
+		roundCtx, cancelRound := context.WithTimeout(probeCtx, selectionRoundTimeout)
+		slots := make(chan struct{}, selectionProbeWorkers)
+		var workers sync.WaitGroup
+		for key, indices := range targets {
+			workers.Go(func() {
+				slots <- struct{}{}
+				defer func() { <-slots }()
+				latency := measureNode(roundCtx, key.target, probeType)
+				for _, index := range indices {
+					candidates[index].latencies[round] = latency
+				}
+				measured(indices, latency)
+			})
 		}
-		probeRound(probeCtx, testable, round)
+		workers.Wait()
+		cancelRound()
 	}
 }
 
-// probeRound 并发执行一轮 TCP 探测，并发上限为 selectionProbeWorkers。
-func probeRound(ctx context.Context, testable []*candidate, round int) {
-	roundCtx, cancel := context.WithTimeout(ctx, selectionRoundTimeout)
-	defer cancel()
-
-	semaphore := make(chan struct{}, selectionProbeWorkers)
-	var workers sync.WaitGroup
-	for _, entry := range testable {
-		workers.Add(1)
-		go func(entry *candidate) {
-			defer workers.Done()
-			semaphore <- struct{}{}
-			defer func() { <-semaphore }()
-			if roundCtx.Err() != nil {
-				return
-			}
-			dialer := net.Dialer{Timeout: selectionDialTimeout}
-			started := time.Now()
-			conn, err := dialer.DialContext(roundCtx, "tcp", entry.address)
-			if err != nil {
-				return
-			}
-			latency := time.Since(started).Milliseconds()
-			_ = conn.Close()
-			if latency < 0 {
-				latency = 0
-			}
-			entry.latencies[round] = int(latency)
-		}(entry)
+func measureNode(ctx context.Context, target, probeType string) int {
+	if ctx.Err() != nil {
+		return -1
 	}
-	workers.Wait()
+	if probeType == model.RuleSpeedProbePing {
+		latency, err := probePing(ctx, target)
+		if err != nil {
+			return -1
+		}
+		return latency
+	}
+	dialer := net.Dialer{Timeout: selectionDialTimeout}
+	started := time.Now()
+	conn, err := dialer.DialContext(ctx, "tcp", target)
+	if err != nil {
+		return -1
+	}
+	latency := time.Since(started).Milliseconds()
+	_ = conn.Close()
+	return max(0, int(latency))
+}
+
+// randomCandidateGroups 按物理节点分组并随机打乱节点组和组内账户顺序。
+// 同一物理节点的不同账户仍保持在同一组内，以便创建失败时先换账户再换节点。
+func randomCandidateGroups(candidates []*candidate) ([]candidateGroup, error) {
+	byNode := make(map[string]int, len(candidates))
+	groups := make([]candidateGroup, 0, len(candidates))
+	for _, entry := range candidates {
+		if entry.excluded != "" {
+			continue
+		}
+		key := physicalNodeKey(entry)
+		if index, ok := byNode[key]; ok {
+			groups[index].candidates = append(groups[index].candidates, entry)
+			continue
+		}
+		byNode[key] = len(groups)
+		groups = append(groups, candidateGroup{
+			key:        key,
+			order:      len(groups),
+			median:     noLatencyRank,
+			candidates: []*candidate{entry},
+		})
+	}
+	if len(groups) == 0 {
+		return nil, &provider.UpstreamError{Message: "没有可用于随机选择的候选节点"}
+	}
+	for index := len(groups) - 1; index > 0; index-- {
+		swap := rand.IntN(index + 1)
+		groups[index], groups[swap] = groups[swap], groups[index]
+	}
+	for index := range groups {
+		group := &groups[index]
+		for left := len(group.candidates) - 1; left > 0; left-- {
+			swap := rand.IntN(left + 1)
+			group.candidates[left], group.candidates[swap] = group.candidates[swap], group.candidates[left]
+		}
+	}
+	return groups, nil
 }
 
 // chooseCandidate 返回按策略排序后的第一个候选，保留给只需要选点结果的调用方。
@@ -440,7 +560,7 @@ func chooseCandidate(tunnel model.Tunnel, strategy string, candidates []*candida
 
 // rankCandidateGroups 按节点中位数从低到高排列候选节点，同一物理节点的候选账户
 // 排在同一组内，便于创建失败时先换账户、仍失败再换下一个节点。
-// 速度策略保留 15ms 内不切换的当前节点；可用性策略保留当前节点；
+// 速度策略保留 15ms 内不切换的当前节点；
 // 当前节点不可用或探测全部失败时按中位数和原始顺序兜底。
 func rankCandidateGroups(tunnel model.Tunnel, strategy string, candidates []*candidate) ([]candidateGroup, error) {
 	reachable := false
@@ -468,7 +588,7 @@ func rankCandidateGroups(tunnel model.Tunnel, strategy string, candidates []*can
 		}
 	}
 	if len(usable) == 0 {
-		return nil, &provider.UpstreamError{Message: "候选节点的 TCP 连接探测均未成功"}
+		return nil, &provider.UpstreamError{Message: "候选节点的延迟探测均未成功"}
 	}
 
 	byNode := make(map[string]int, len(usable))
@@ -575,16 +695,20 @@ func physicalNodeKey(entry *candidate) string {
 }
 
 // markUnreachable 把所有参与探测但没有任何一轮成功的候选标记为不可达，便于优选记录展示原因。
-func markUnreachable(candidates []*candidate, chosen *candidate) {
+func markUnreachable(candidates []*candidate, probeType string) {
+	label := "TCPing"
+	if probeType == model.RuleSpeedProbePing {
+		label = "Ping"
+	}
 	for _, entry := range candidates {
-		if entry == chosen || entry.excluded != "" || len(entry.latencies) == 0 {
+		if entry.excluded != "" || len(entry.latencies) == 0 {
 			continue
 		}
 		if medianLatency(entry.latencies) >= 0 {
 			continue
 		}
 		entry.excluded = model.ExcludeUnreachable
-		entry.excludeReason = fmt.Sprintf("%d 轮 TCP 连接探测均未成功", len(entry.latencies))
+		entry.excludeReason = fmt.Sprintf("%d 轮 %s 探测均未成功", len(entry.latencies), label)
 	}
 }
 
@@ -612,6 +736,8 @@ func buildProbes(candidates []*candidate, chosen *candidate) []model.SelectionPr
 	probes := make([]model.SelectionProbe, 0, len(candidates))
 	for _, entry := range candidates {
 		probe := model.SelectionProbe{
+			ProviderKind:  entry.node.ProviderKind,
+			Premium:       entry.node.Premium,
 			ProviderID:    entry.node.ProviderID,
 			ProviderName:  entry.node.ProviderName,
 			NodeID:        entry.node.ID,
@@ -662,7 +788,11 @@ func (s *Service) saveSelection(ctx context.Context, record model.SelectionRecor
 		s.logger.Printf("保存节点优选记录失败: %v", err)
 		return
 	}
-	if s.suppressSelectionNotify || ctx.Err() != nil {
+	if s.trafficSelection != nil {
+		*s.trafficSelection = saved
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	notifyCtx, cancel := context.WithTimeout(ctx, selectionNotifyTimeout)
@@ -677,20 +807,25 @@ func (s *Service) saveSelection(ctx context.Context, record model.SelectionRecor
 	}
 }
 
-// selectionStrategy 返回写入优选记录的检测策略，空值按可用性策略处理。
+// selectionStrategy 返回写入优选记录的节点选择方式，空值按连接速度处理。
 func selectionStrategy(strategy string) string {
-	if strategy == "" {
-		return model.RuleStrategyAvailability
+	if strategy == model.RuleStrategyRandom {
+		return model.RuleStrategyRandom
 	}
-	return strategy
+	return model.RuleStrategySpeed
 }
 
-// noCandidateError 汇总端口相关的排除原因，给出可读的失败提示。
+// noCandidateError 汇总端口与存活检测排除原因，给出可读的失败提示。
 // 仅离线或协议不满足时沿用原有文案，避免改变既有提示。
 func noCandidateError(candidates []*candidate) error {
 	const message = "规则中没有在线、有余量且支持此协议的节点"
 	if summary := portExclusionSummary(candidates); summary != "" {
 		return &provider.ValidationError{Message: message + "（" + summary + "）"}
+	}
+	for _, entry := range candidates {
+		if entry.excluded == model.ExcludeLivenessFailed {
+			return &provider.ValidationError{Message: "存活检测失败并排除当前节点后，没有其他可用候选节点"}
+		}
 	}
 	return &provider.ValidationError{Message: message}
 }

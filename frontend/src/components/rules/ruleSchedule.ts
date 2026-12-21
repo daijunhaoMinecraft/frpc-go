@@ -1,5 +1,12 @@
 export const intervalUnits = { s: '秒', m: '分钟', h: '小时' }
 export const weekdayNames = ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
+export const DEFAULT_RULE_CRON = '0 0 5 * * *'
+export const DEFAULT_LIVENESS_CRON = '@every 1m'
+
+export interface LivenessInterval {
+  amount: string
+  unit: keyof typeof intervalUnits
+}
 
 export interface RuleSchedule {
   mode: 'interval' | 'daily' | 'weekly' | 'monthly' | 'custom'
@@ -38,12 +45,12 @@ export function scheduleCron(schedule: RuleSchedule): string {
 
 function readPreset(cron: string): Partial<RuleSchedule> {
   const interval = /^@every\s+(\d+)([smh])$/.exec(cron)
-  if (interval) return { amount: interval[1], unit: interval[2] as RuleSchedule['unit'] }
+  if (interval) return { mode: 'interval', amount: interval[1], unit: interval[2] as RuleSchedule['unit'] }
 
   const expression = descriptors.get(cron) ?? cron.replace(/\s+/g, ' ')
   const hourly = /^0 0 \*(?:\/(\d+))? \* \* \*$/.exec(expression)
   if (hourly && 24 % Number(hourly[1] ?? 1) === 0) {
-    return { amount: hourly[1] ?? '1', unit: 'h' }
+    return { mode: 'interval', amount: hourly[1] ?? '1', unit: 'h' }
   }
 
   const calendar = /^0 ([0-5]?\d) ([01]?\d|2[0-3]) (\*|\d{1,2}) \* (\*|[0-7](?:,[0-7])*)$/
@@ -63,19 +70,20 @@ function readPreset(cron: string): Partial<RuleSchedule> {
   return { mode: 'custom', custom: cron }
 }
 
-export function parseSchedule(cron = '@every 6h'): RuleSchedule {
+export function parseSchedule(cron = DEFAULT_RULE_CRON): RuleSchedule {
+  const normalized = cron.trim() || DEFAULT_RULE_CRON
   const value: RuleSchedule = {
-    mode: 'interval',
+    mode: 'daily',
     amount: '6',
     unit: 'h',
-    time: '09:00',
+    time: '05:00',
     weekdays: [1],
     monthDay: 1,
     custom: '',
-    ...readPreset(cron.trim()),
+    ...readPreset(normalized),
   }
   const preset = presetCron(value)
-  if (preset !== cron) value.original = { cron, preset }
+  if (preset !== normalized) value.original = { cron: normalized, preset }
   return value
 }
 
@@ -85,12 +93,12 @@ export function scheduleError(value: RuleSchedule): string | undefined {
     if (!/^\d+$/.test(value.amount) || !Number.isSafeInteger(amount) || amount < 1) {
       return '请输入正整数间隔'
     }
-    if (value.unit === 's' && amount < 30) return '检测间隔至少为 30 秒'
+    if (value.unit === 's' && amount < 30) return '间隔至少为 30 秒'
     return
   }
   if (value.mode === 'custom') {
     const cron = value.custom.trim()
-    if (!cron) return '请输入检测计划'
+    if (!cron) return '请输入计划'
     if (!cron.startsWith('@') && cron.split(/\s+/).length !== 6) {
       return 'Cron 需要六段，依次为秒、分、时、日、月、周'
     }
@@ -114,4 +122,24 @@ export function formatSchedule(cron: string): string {
     case 'custom':
       return value.custom
   }
+}
+
+export function parseLivenessInterval(cron = DEFAULT_LIVENESS_CRON): LivenessInterval {
+  const match = /^@every\s+(\d+)([smh])$/.exec(cron.trim())
+  if (match) {
+    return { amount: match[1], unit: match[2] as LivenessInterval['unit'] }
+  }
+  return { amount: '1', unit: 'm' }
+}
+
+export function livenessIntervalCron(value: LivenessInterval): string {
+  return `@every ${value.amount}${value.unit}`
+}
+
+export function livenessIntervalError(value: LivenessInterval): string | undefined {
+  const amount = Number(value.amount)
+  if (!/^\d+$/.test(value.amount) || !Number.isSafeInteger(amount) || amount < 1) {
+    return '请输入正整数检测间隔'
+  }
+  if (value.unit === 's' && amount < 30) return '存活检测间隔至少为 30 秒'
 }

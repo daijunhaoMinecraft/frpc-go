@@ -6,6 +6,7 @@ import type {
   CreateNotificationChannelInput,
   CreateRuleInput,
   CreateTunnelInput,
+  DashboardLive,
   DnsRecord,
   DomainPermissionReport,
   FrpProvider,
@@ -29,6 +30,7 @@ import type {
   SaveDnsRecordInput,
   SelectionRecord,
   SelectionSummary,
+  ServiceStatus,
   Settings,
   SystemInfo,
   Tunnel,
@@ -175,8 +177,12 @@ export const api = {
     get: () => request<Settings>('/settings'),
     setTheme: (theme: ThemeMode) => patchJSON<{ theme: ThemeMode }>('/settings', { theme }),
     setStartupPattern: (startupPattern: string) => patchJSON<Settings>('/settings', { startupPattern }),
-    setTrafficThreshold: (trafficThresholdMiB: number) =>
-      patchJSON<Settings>('/settings', { trafficThresholdMiB }),
+    setScheduling: (trafficThresholdMiB: number, preferPremiumNodes: boolean) =>
+      patchJSON<Settings>('/settings', { trafficThresholdMiB, preferPremiumNodes }),
+    setDNSCheck: (dnsCheckServer: string, dnsCheckIntervalSeconds: number) =>
+      patchJSON<Settings>('/settings', { dnsCheckServer, dnsCheckIntervalSeconds }),
+    setGitHubDownload: (githubDownloadMode: Settings['githubDownloadMode'], githubDownloadSource: string) =>
+      patchJSON<Settings>('/settings', { githubDownloadMode, githubDownloadSource }),
     setServerChan: (serverChanEnabled: boolean, serverChanSendKey?: string) =>
       patchJSON<Settings>('/settings', { serverChanEnabled, serverChanSendKey }),
     testNotification: () => request<void>('/settings/notifications/test', { method: 'POST' }),
@@ -197,6 +203,9 @@ export const api = {
   },
   catalog: {
     list: () => request<ProviderCatalogItem[]>('/provider-catalog'),
+  },
+  dashboard: {
+    live: () => request<DashboardLive>('/dashboard/live'),
   },
   providers: {
     list: () => request<FrpProvider[]>('/providers'),
@@ -333,6 +342,7 @@ export const api = {
       }),
   },
   selections: {
+    live: () => new EventSource(`${API_BASE}/selections/live`),
     list: () => request<SelectionSummary[]>('/selections'),
     get: (id: string) =>
       request<SelectionRecord>(`/selections/${encodeURIComponent(id)}`),
@@ -341,6 +351,11 @@ export const api = {
         method: 'DELETE',
       }),
     clear: () => request<void>('/selections', { method: 'DELETE' }),
+  },
+  serviceStatus: {
+    get: () => request<ServiceStatus>('/service-status'),
+    refresh: (id: string, dns: boolean, node: boolean) =>
+      postJSON<ServiceStatus>(`/service-status/${encodeURIComponent(id)}/refresh`, { dns, node }),
   },
   notifications: {
     kinds: () => request<NotificationKindInfo[]>('/notification-kinds'),
@@ -379,6 +394,8 @@ export const api = {
     create: (input: CreateTunnelInput) => postJSON<Tunnel>('/tunnels', input),
     updateRule: (id: string, ruleId: string) =>
       patchJSON<Tunnel>(`/tunnels/${encodeURIComponent(id)}`, { ruleId }),
+    setAutoStart: (id: string, autoStart: boolean) =>
+      patchJSON<Tunnel>(`/tunnels/${encodeURIComponent(id)}/auto-start`, { autoStart }),
     update: (id: string, input: UpdateTunnelInput) =>
       request<Tunnel>(`/tunnels/${encodeURIComponent(id)}`, {
         method: 'PUT',
@@ -386,6 +403,8 @@ export const api = {
         body: JSON.stringify(input),
       }),
     start: (id: string) => request<Tunnel>(`/tunnels/${encodeURIComponent(id)}/start`, { method: 'POST' }),
+    restart: (id: string, mode: 'current' | 'reselect') =>
+      postJSON<Tunnel>(`/tunnels/${encodeURIComponent(id)}/restart`, { mode }),
     stop: (id: string) => request<Tunnel>(`/tunnels/${encodeURIComponent(id)}/stop`, { method: 'POST' }),
     batchStart: (ids: string[]) => postJSON<Tunnel[]>('/tunnels/batch/start', { ids }),
     batchStop: (ids: string[]) => postJSON<Tunnel[]>('/tunnels/batch/stop', { ids }),

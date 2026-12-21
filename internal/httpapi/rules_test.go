@@ -17,6 +17,7 @@ import (
 	"frpc-go/internal/provider"
 	"frpc-go/internal/rules"
 	"frpc-go/internal/store"
+	"frpc-go/internal/telemetry"
 	"frpc-go/internal/tunnels"
 )
 
@@ -59,7 +60,7 @@ func TestRegexRuleRefresh(t *testing.T) {
 	manager := provider.NewManager(data)
 	manager.Register(adapter)
 	logger := log.New(io.Discard, "", 0)
-	server := New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger))
+	server := New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager))
 	call := func(path, body string, status int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
@@ -135,7 +136,35 @@ func TestRegexRuleRefresh(t *testing.T) {
 	if len(scoped.Nodes) != 0 || !reflect.DeepEqual(adapter.calls, []string{"b"}) {
 		t.Fatalf("unexpected account-scoped selection: %+v, fetches %v", scoped.Nodes, adapter.calls)
 	}
+	adapter.nodes["a"] = []provider.Node{{ID: "1", Name: "shared"}}
+	adapter.nodes["b"] = []provider.Node{{ID: "1", Name: "shared"}}
+	adapter.calls = nil
+	multi := readRule(call("/api/rules", `{"name":"multi","cron":"@every 1m","strategy":"speed","nodeSelector":{"providerIds":["a"," b ","a"]}}`, http.StatusCreated))
+	if !slices.Equal(adapter.calls, []string{"a", "b"}) || len(multi.Nodes) != 2 ||
+		!slices.Equal(multi.NodeSelector.ProviderIDs, []string{"a", "b"}) || multi.Nodes[0].ProviderKind != "test" {
+		t.Fatalf("多账户应去重请求、保留各自的部署资格 %+v %v", multi, adapter.calls)
+	}
 	manual := readRule(call("/api/rules", `{"name":"manual","cron":"0 0 * * * *","strategy":"speed","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusCreated))
 	call("/api/rules/"+manual.ID+"/refresh-nodes", "", http.StatusBadRequest)
 	checkNodes(manual, "fixed")
+
+	random := readRule(call("/api/rules", `{"name":"random","cron":"@every 30s","strategy":"random","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusCreated))
+	if random.Strategy != model.RuleStrategyRandom || random.SpeedProbe != model.DefaultRuleSpeedProbe {
+		t.Fatalf("random rule = %+v", random)
+	}
+	ping := readRule(call("/api/rules", `{"name":"ping","cron":"@every 30s","strategy":"speed","speedProbe":"ping","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusCreated))
+	if ping.Strategy != model.RuleStrategySpeed || ping.SpeedProbe != model.RuleSpeedProbePing {
+		t.Fatalf("ping speed rule = %+v", ping)
+	}
+	call("/api/rules", `{"name":"legacy","cron":"@every 30s","strategy":"availability","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusBadRequest)
+
+	triggers := readRule(call("/api/rules", `{"name":"triggers","scheduleEnabled":false,"cron":"0 0 5 * * *","livenessEnabled":true,"livenessCron":"@every 2m","strategy":"speed","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusCreated))
+	if triggers.ScheduleEnabled || !triggers.LivenessEnabled || triggers.LivenessCron != "@every 2m" {
+		t.Fatalf("rule triggers = %+v", triggers)
+	}
+	defaultSchedule := readRule(call("/api/rules", `{"name":"default-schedule","cron":"0 0 5 * * *","strategy":"speed","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusCreated))
+	if !defaultSchedule.ScheduleEnabled || defaultSchedule.LivenessEnabled {
+		t.Fatalf("default rule triggers = %+v", defaultSchedule)
+	}
+	call("/api/rules", `{"name":"bad-liveness","scheduleEnabled":false,"livenessEnabled":true,"livenessCron":"@every 5s","strategy":"speed","nodes":[{"providerId":"a","nodeId":"1","nodeName":"fixed"}]}`, http.StatusBadRequest)
 }

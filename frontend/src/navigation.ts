@@ -2,6 +2,7 @@ export type NavKey =
   | 'dashboard'
   | 'tunnels'
   | 'rules'
+  | 'status'
   | 'selections'
   | 'providers'
   | 'frp'
@@ -19,6 +20,7 @@ export const VIEW_PATHS: Record<AppView, string> = {
   dashboard: '/dashboard',
   tunnels: '/tunnels',
   rules: '/rules',
+  status: '/status',
   selections: '/selections',
   providers: '/providers',
   frp: '/frp',

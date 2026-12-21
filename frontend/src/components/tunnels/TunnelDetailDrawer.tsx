@@ -30,10 +30,10 @@ import { api } from '../../api/client'
 import type { ProcessState, SelectionSummary, Tunnel, TunnelDetail } from '../../api/types'
 import { useRemoteData } from '../../hooks/useRemoteData'
 import { formatDateTimeSeconds } from '../../utils/date'
-import { getSelectionStrategyLabel } from '../selections/selectionMeta'
+import { getSelectionSpeedProbeLabel, getSelectionStrategyLabel } from '../selections/selectionMeta'
 import { tunnelOptionFacts } from './tunnelOptions'
 
-type PendingAction = 'start' | 'stop' | 'rule' | 'delete'
+type PendingAction = 'start' | 'restart' | 'stop' | 'rule' | 'autoStart' | 'delete'
 
 interface TunnelStatus {
   label: string
@@ -45,9 +45,11 @@ interface TunnelStatus {
 function tunnelStatus(tunnel: Tunnel, pending?: PendingAction): TunnelStatus {
   const running = tunnel.status === 'running'
   const starting = tunnel.status === 'starting'
-  const enabled = tunnel.autoStart || running || starting
+  const enabled = Boolean(tunnel.recovering) || running || starting
   let label = '已停止'
-  if (pending === 'stop') {
+  if (pending === 'restart') {
+    label = '重启中'
+  } else if (pending === 'stop') {
     label = '停止中'
   } else if (running) {
     label = '运行中'
@@ -239,7 +241,7 @@ function TunnelDetailSections({ detail }: TunnelDetailSectionsProps) {
         : '—',
     },
     { label: '退出码', value: detail.process.exitCode ?? '—' },
-    { label: '重开后自动恢复', value: tunnel.autoStart ? '已启用' : '未启用' },
+    { label: '程序启动时自启动', value: tunnel.autoStart ? '已启用' : '未启用' },
   ]
 
   return (
@@ -396,6 +398,9 @@ function TunnelDetailSections({ detail }: TunnelDetailSectionsProps) {
                   color={selection.strategy === 'speed' ? 'success' : 'informative'}
                 >
                   {getSelectionStrategyLabel(selection.strategy)}
+                  {selection.strategy === 'speed'
+                    ? ` · ${getSelectionSpeedProbeLabel(selection.speedProbe)}`
+                    : ''}
                 </Badge>
                 <span
                   className="tunnel-selection-outcome"

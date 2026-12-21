@@ -2,7 +2,7 @@ import { Badge } from '@fluentui/react-components'
 
 import type { SelectionSummary } from '../../api/types'
 import { formatDateTimeSeconds } from '../../utils/date'
-import { getSelectionStrategyLabel } from './selectionMeta'
+import { getSelectionSpeedProbeLabel, getSelectionStrategyLabel } from './selectionMeta'
 
 interface SelectionHistoryListProps {
   items: SelectionSummary[]
@@ -42,6 +42,9 @@ export function SelectionHistoryList({ items, selectedId, onSelect }: SelectionH
                     color={item.strategy === 'speed' ? 'success' : 'informative'}
                   >
                     {getSelectionStrategyLabel(item.strategy)}
+                    {item.strategy === 'speed'
+                      ? ` · ${getSelectionSpeedProbeLabel(item.speedProbe)}`
+                      : ''}
                   </Badge>
                   {item.error ? (
                     <Badge size="small" appearance="outline" color="danger">

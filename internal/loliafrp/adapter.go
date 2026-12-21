@@ -253,6 +253,9 @@ func (s *Service) StartProcess(ctx context.Context, providerID string, tunnelIDs
 		childOptions.ConfigText = configText
 		childOptions.ConfigFormat = format
 		childOptions.LogTunnels = []provider.LogTunnel{{ID: idString, Name: name}}
+		childOptions.OnOutput = func(line string) {
+			s.updateRuntimeAddress(providerID, idString, line)
+		}
 		specs = append(specs, frpc.ProcessSpec{
 			TunnelIDs: []string{idString},
 			Secret:    secret,

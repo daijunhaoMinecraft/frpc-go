@@ -23,10 +23,13 @@ const (
 )
 
 type AccountStore interface {
+	Settings() model.Settings
 	SaveProviderSession(model.Provider, []byte) (model.Provider, error)
 	ProviderSession(id string) []byte
 	ReplaceProviderSession(id string, previous, next []byte) error
 	Providers() []model.Provider
+	Tunnels() []model.Tunnel
+	SaveTunnelRuntime(model.Tunnel) error
 }
 
 // Config 配置 LoliaFrp OAuth2 接入与本地 frpc 运行时。
@@ -89,7 +92,7 @@ func New(config Config) (*Service, error) {
 		client:     client,
 		config:     config,
 		logger:     config.Logger,
-		runtime:    frpc.NewRuntime(dataDir, config.UserAgent, supportedArch(runtime.GOOS, runtime.GOARCH), client.getClientRelease, config.Logger),
+		runtime:    frpc.NewRuntime(dataDir, config.UserAgent, supportedArch(runtime.GOOS, runtime.GOARCH), frpc.WithDownloadSettings(client.getClientRelease, config.Providers.Settings), config.Logger),
 		runner:     frpc.NewProcessSet(),
 		accounts:   config.Providers,
 		challenges: make(map[string]*deviceChallenge),

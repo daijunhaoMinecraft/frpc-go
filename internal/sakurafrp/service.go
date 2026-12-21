@@ -24,6 +24,7 @@ const (
 )
 
 type AccountStore interface {
+	Settings() model.Settings
 	SaveProviderSession(model.Provider, []byte) (model.Provider, error)
 	ProviderSession(string) []byte
 	Providers() []model.Provider
@@ -58,7 +59,7 @@ func New(dir, baseURL string, accounts AccountStore, logger *log.Logger) (*Servi
 		}},
 		store: accounts, runner: frpc.NewProcessSet(), logger: logger,
 	}
-	s.runtime = frpc.NewRuntime(dir, userAgent, platformKey(runtime.GOOS, runtime.GOARCH) != "", s.getRelease, logger)
+	s.runtime = frpc.NewRuntime(dir, userAgent, platformKey(runtime.GOOS, runtime.GOARCH) != "", frpc.WithDownloadSettings(s.getRelease, accounts.Settings), logger)
 	s.migrateStoredTraffic()
 	return s, nil
 }

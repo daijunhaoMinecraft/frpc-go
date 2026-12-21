@@ -15,6 +15,7 @@ import (
 	"frpc-go/internal/provider"
 	"frpc-go/internal/rules"
 	"frpc-go/internal/store"
+	"frpc-go/internal/telemetry"
 	"frpc-go/internal/tunnels"
 )
 
@@ -107,7 +108,7 @@ func newProviderTestServer(t *testing.T, adapters ...provider.Adapter) (*store.S
 		manager.Register(adapter)
 	}
 	logger := log.New(io.Discard, "", 0)
-	return data, New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger))
+	return data, New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager))
 }
 
 func request(t *testing.T, server http.Handler, method, path string) *httptest.ResponseRecorder {

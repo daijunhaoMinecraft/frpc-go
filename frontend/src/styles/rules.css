@@ -55,8 +55,26 @@
   border: none;
 }
 
-.rule-dialog .rule-ping-field {
-  max-width: 280px;
+.rule-speed-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.rule-speed-options .fui-Field {
+  min-width: 0;
+}
+
+.rule-dialog .rule-schedule-note {
+  margin: 10px 0 0;
+  color: var(--colorNeutralForeground3);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.rule-dialog .rule-schedule-note.rule-random-note {
+  margin: 0;
 }
 
 .rule-dialog .fui-Field > label,
@@ -137,9 +155,81 @@
   background: var(--colorBrandBackground2);
 }
 
+.rule-trigger-box {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--colorNeutralStroke1);
+  border-radius: 10px;
+  background: var(--colorNeutralBackground1);
+}
+
+.rule-trigger-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rule-trigger-item .fui-Checkbox {
+  align-self: flex-start;
+  margin-left: -4px;
+}
+
+.rule-trigger-item .fui-Checkbox__label {
+  font-weight: 600;
+}
+
+.rule-trigger-desc {
+  padding-left: 28px;
+  color: var(--colorNeutralForeground3);
+  line-height: 1.5;
+}
+
+.rule-trigger-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px 0 0 28px;
+}
+
+.rule-trigger-divider {
+  height: 1px;
+  background: var(--colorNeutralStroke2);
+}
+
+.rule-liveness-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.rule-liveness-row .fui-Input {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.rule-liveness-row select {
+  flex: 0 0 90px;
+  height: 36px;
+  border-radius: 8px;
+}
+
+.rule-trigger-hint {
+  color: var(--colorNeutralForeground3);
+}
+
+.rule-trigger-error {
+  color: var(--colorPaletteRedForeground1);
+}
+
 @media (max-width: 460px) {
+  .rule-speed-options { grid-template-columns: minmax(0, 1fr); }
   .rule-strategies { grid-template-columns: minmax(0, 1fr); }
   .rule-strategies label { padding: 10px 12px; gap: 4px 8px; }
+  .rule-trigger-desc, .rule-trigger-body { padding-left: 0; }
   .rule-dialog .fui-DialogContent { gap: 16px; }
   .rule-dialog .fui-DialogActions { padding-block: 12px; }
 }

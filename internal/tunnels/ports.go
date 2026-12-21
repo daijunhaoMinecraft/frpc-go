@@ -45,7 +45,7 @@ func (s *Service) RandomRemotePort(ctx context.Context, protocol, tunnelID, rule
 	if tunnelID != "" {
 		if existing, ok := s.store.TunnelByID(tunnelID); ok {
 			tunnel = existing
-			if strings.TrimSpace(ruleID) == "" {
+			if strings.TrimSpace(ruleID) == "" && explicitNodeMode == "" {
 				ruleID = existing.RuleID
 			}
 			if explicitNodeMode == "" {
@@ -68,7 +68,7 @@ func (s *Service) RandomRemotePort(ctx context.Context, protocol, tunnelID, rule
 	if nodeMode == "" {
 		nodeMode = model.NodeModeSchedule
 	}
-	if tunnel.RemotePortMode == model.RemotePortMatch {
+	if explicitNodeMode == "" && tunnel.RemotePortMode == model.RemotePortMatch {
 		nodeMode = model.NodeModeMatch
 	}
 	if nodeMode != model.NodeModeSchedule && nodeMode != model.NodeModeMatch && nodeMode != model.NodeModeManual {
@@ -88,12 +88,16 @@ func (s *Service) RandomRemotePort(ctx context.Context, protocol, tunnelID, rule
 			if tunnel.ID == "" {
 				tunnel.ID = "__random_port__"
 			}
+			tunnel.NodeMode, tunnel.RemotePortMode = model.NodeModeSchedule, model.RemotePortAuto
 			if pool, err := s.collectCandidates(ctx, tunnel, rule); err == nil {
 				for _, entry := range pool.candidates {
 					nodes = append(nodes, entry.node)
 				}
 			}
 		}
+	}
+	if ruleID != "" && len(nodes) == 0 {
+		return 0, &provider.ValidationError{Message: "所选规则没有可用节点，无法生成随机端口"}
 	}
 	if len(nodes) == 0 {
 		if all, err := s.providers.AllNodes(ctx); err == nil {

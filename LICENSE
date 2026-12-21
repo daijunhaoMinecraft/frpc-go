@@ -1,46 +1,58 @@
-非商用许可证（Non-Commercial License）
+Non-Commercial License
 Version 1.0
 
 Copyright (c) 2026 daijunhaoMinecraft
-作者 / Author: daijunhaoMinecraft
+Author: daijunhaoMinecraft
 
-1. 授权范围
+1. Grant of Rights
 
-在遵守本许可证全部条款的前提下，版权所有者授予任何人免费、非独占、
-不可转让的权利，允许其获取、使用、复制、修改、合并、发布和分发本软件
-及其衍生作品，但仅限于非商业目的。
+Subject to all the terms of this License, the copyright holder grants
+everyone a free, non-exclusive, non-transferable right to obtain, use,
+copy, modify, merge, publish and distribute this software (the "Software")
+and its derivative works solely for non-commercial purposes.
 
-2. 非商业目的
+2. Non-Commercial Purposes
 
-“非商业目的”仅指个人学习、研究、测试、爱好项目，以及非营利组织内部
-的非营利用途，且不得直接或间接获得商业利益。以下行为均不属于非商业
-目的，必须事先取得版权所有者的书面授权：
+"Non-commercial purposes" are limited to personal study, research, testing,
+hobby projects and internal, non-profit use by non-profit organizations.
+Such use must yield no direct or indirect commercial benefit.
 
-  a. 将本软件或其衍生作品出售、出租、许可、订阅或收取任何费用；
-  b. 将本软件或其衍生作品作为商业产品或商业服务的一部分，或用于提供
-     付费服务、托管服务、广告变现或其他营利活动；
-  c. 代表任何企业、商业机构或其他营利主体进行生产经营活动。
+The following activities are outside the scope of non-commercial use and
+require prior written authorization from the copyright holder:
 
-3. 署名与声明保留
+  a. Selling, renting, licensing, offering subscriptions to, or charging
+     any fee for the Software or its derivative works.
+  b. Incorporating the Software or its derivative works into a commercial
+     product or service, or using them to provide paid services, hosting
+     services, advertising-based monetization or other for-profit activities.
+  c. Conducting production or business operations on behalf of any company,
+     commercial organization or other for-profit entity.
 
-分发本软件或其衍生作品时，必须保留本许可证、版权声明和作者署名，不得
-移除或隐藏任何版权、作者或许可证信息。修改本软件时，应在修改的文件或
-随附说明中注明已作修改。
+3. Attribution and Retention of Notices
 
-4. 商标与专利
+When distributing the Software or its derivative works, you must retain
+this License, the copyright notice and the author's attribution. You must
+not remove or conceal any copyright, authorship or license information.
+If you modify the Software, you must indicate that you have made changes
+in the modified files or in accompanying documentation.
 
-本许可证不授予使用版权所有者名称、商标、服务标记或产品名称的权利，
-也不授予任何专利许可。
+4. Trademarks and Patents
 
-5. 免责声明
+This License grants no right to use the copyright holder's name,
+trademarks, service marks or product names. It grants no patent license.
 
-本软件按“现状”提供，不附带任何明示或暗示的担保，包括但不限于适销性、
-特定用途适用性和不侵权担保。在任何情况下，作者或版权所有者均不对因
-使用本软件或无法使用本软件而产生的任何直接、间接、偶然、特殊、惩罚性
-或后果性损害承担责任。
+5. Disclaimer of Warranty and Limitation of Liability
 
-6. 终止
+The Software is provided "as is", without any express or implied warranty,
+including but not limited to warranties of merchantability, fitness for a
+particular purpose and non-infringement. In no event shall the author or
+the copyright holder be liable for any direct, indirect, incidental,
+special, punitive or consequential damages arising from the use of, or
+inability to use, the Software.
 
-任何违反本许可证条款的行为都会导致本许可证授予的权利自动终止。停止
-使用、复制或分发本软件后，仍须遵守本许可证中关于署名、免责声明和
-责任限制的规定。
+6. Termination
+
+Any violation of this License automatically terminates the rights granted
+under it. The provisions concerning attribution, disclaimer of warranty
+and limitation of liability continue to apply after you cease using,
+copying or distributing the Software.

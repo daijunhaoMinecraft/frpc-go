@@ -45,6 +45,14 @@ func (s *Store) SelectionSummariesForTunnel(tunnelID string, limit int) []model.
 
 // summarizeSelection 把完整优选记录裁剪成列表所需的摘要。
 func summarizeSelection(record model.SelectionRecord) model.SelectionSummary {
+	nodes := make(map[[2]string]struct{}, len(record.Probes))
+	for _, probe := range record.Probes {
+		kind := probe.ProviderKind
+		if kind == "" {
+			kind = probe.ProviderID
+		}
+		nodes[[2]string{kind, probe.NodeID}] = struct{}{}
+	}
 	return model.SelectionSummary{
 		ID:           record.ID,
 		TunnelID:     record.TunnelID,
@@ -52,8 +60,9 @@ func summarizeSelection(record model.SelectionRecord) model.SelectionSummary {
 		RuleID:       record.RuleID,
 		RuleName:     record.RuleName,
 		Strategy:     record.Strategy,
+		SpeedProbe:   record.SpeedProbe,
 		Rounds:       record.Rounds,
-		ProbeCount:   len(record.Probes),
+		ProbeCount:   len(nodes),
 		ChosenNodeID: record.ChosenNodeID,
 		ChosenName:   record.ChosenName,
 		Error:        record.Error,

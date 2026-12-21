@@ -82,6 +82,19 @@ func (s *Service) resolveSelector(ctx context.Context, req model.CreateRuleReque
 
 func normalizeSelector(selector model.RuleNodeSelector) model.RuleNodeSelector {
 	selector.ProviderID = strings.TrimSpace(selector.ProviderID)
+	ids := make([]string, 0, len(selector.ProviderIDs))
+	accounts := make(map[string]bool)
+	for _, raw := range selector.ProviderIDs {
+		id := strings.TrimSpace(raw)
+		if id != "" && !accounts[id] {
+			ids = append(ids, id)
+			accounts[id] = true
+		}
+	}
+	selector.ProviderIDs = ids
+	if len(ids) > 0 {
+		selector.ProviderID = ""
+	}
 	regions := make([]string, 0, len(selector.Regions))
 	seen := make(map[string]bool, len(selector.Regions))
 	for _, region := range selector.Regions {
@@ -101,7 +114,7 @@ func normalizeSelector(selector model.RuleNodeSelector) model.RuleNodeSelector {
 // NextRefresh 按规则的 cron 检测计划计算 after 之后的下一次节点池刷新时间；
 // 表达式无效或不再触发时返回零值。
 func NextRefresh(rule model.Rule, after time.Time) time.Time {
-	return rule.Plan().Next(after)
+	return rule.RefreshPlan().Next(after)
 }
 
 func (s *Service) Refresh(ctx context.Context, id string) (model.Rule, error) {
@@ -181,7 +194,19 @@ func (s *Service) matchNodes(ctx context.Context, selector model.RuleNodeSelecto
 	}
 	ctx, cancel := context.WithTimeout(ctx, nodeFetchTimeout)
 	defer cancel()
-	nodes, err := s.source.RuleNodes(ctx, selector.ProviderID)
+	ids := selector.ProviderIDs
+	if len(ids) == 0 {
+		ids = []string{selector.ProviderID}
+	}
+	var nodes []provider.NodeWithProvider
+	for _, id := range ids {
+		var batch []provider.NodeWithProvider
+		batch, err = s.source.RuleNodes(ctx, id)
+		if err != nil || ctx.Err() != nil {
+			break
+		}
+		nodes = append(nodes, batch...)
+	}
 	if ctx.Err() == context.DeadlineExceeded {
 		return nil, &provider.UpstreamError{Message: "读取服务商节点超时，请稍后重试"}
 	}
@@ -237,13 +262,13 @@ func NodeFieldMatcher(selector model.RuleNodeSelector) (func(NodeFields) bool, e
 }
 
 // NodeMatcher 按服务商、在线状态、地区和名称/标题/简介正则组合匹配节点。
-// 地区与正则至少需要一项；只选地区时不再要求填写正则。
+// 可限定账户、地区或填写正则。
 func NodeMatcher(selector model.RuleNodeSelector) (func(provider.NodeWithProvider) bool, error) {
 	hasText := strings.TrimSpace(selector.Pattern) != "" ||
 		strings.TrimSpace(selector.TitlePattern) != "" ||
 		strings.TrimSpace(selector.DescriptionPattern) != ""
-	if !hasText && len(selector.Regions) == 0 {
-		return nil, &store.ValidationError{Message: "请选择节点地区或填写名称/标题/简介正则表达式"}
+	if !hasText && len(selector.Regions) == 0 && len(selector.ProviderIDs) == 0 && selector.ProviderID == "" {
+		return nil, &store.ValidationError{Message: "请选择服务商账户、节点地区或填写名称/标题/简介正则表达式"}
 	}
 	fields, err := NodeFieldMatcher(selector)
 	if err != nil {
@@ -254,7 +279,7 @@ func NodeMatcher(selector model.RuleNodeSelector) (func(provider.NodeWithProvide
 		regions[strings.TrimSpace(region)] = true
 	}
 	return func(node provider.NodeWithProvider) bool {
-		return (selector.ProviderID == "" || selector.ProviderID == node.ProviderID) &&
+		return selector.IncludesProvider(node.ProviderID) &&
 			(!selector.OnlineOnly || node.Status == "online") &&
 			(len(regions) == 0 || regions[node.Region]) &&
 			fields(NodeFields{Name: node.Name, Comments: node.Comments, Description: node.Description})

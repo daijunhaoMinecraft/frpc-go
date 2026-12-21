@@ -51,10 +51,13 @@ type Store struct {
 	rules             []model.Rule
 	tunnels           []model.Tunnel
 	selections        []model.SelectionRecord
+	serviceChecks     map[string][]model.ServiceCheck
+	dnsChecks         map[string]model.ServiceDNSCheck
 	channels          []model.NotificationChannel
 	channelSecrets    map[string]string
 	settings          savedSettings
 	serverChanKey     string
+	repairSettings    bool
 }
 
 var (
@@ -64,11 +67,14 @@ var (
 
 func New() *Store {
 	return &Store{
+		settings:          savedSettings{Settings: model.Settings{PreferPremiumNodes: true}},
 		providers:         []model.Provider{},
 		credentials:       make(map[string][]byte),
 		domainCredentials: make(map[string]model.DNSCredentials),
 		rules:             []model.Rule{},
 		selections:        []model.SelectionRecord{},
+		serviceChecks:     make(map[string][]model.ServiceCheck),
+		dnsChecks:         make(map[string]model.ServiceDNSCheck),
 		channels:          []model.NotificationChannel{},
 		channelSecrets:    make(map[string]string),
 	}
@@ -335,6 +341,10 @@ func (s *Store) DeleteTunnel(id string) error {
 				return fmt.Errorf("删除 SQLite 隧道记录失败: %w", err)
 			}
 		}
+		if err := s.deleteServiceCheckLocked(model.ServiceTunnelMonitorKey(id)); err != nil {
+			return err
+		}
+		delete(s.dnsChecks, id)
 		s.tunnels = slices.Delete(s.tunnels, i, i+1)
 		return nil
 	}
@@ -484,37 +494,86 @@ func (s *Store) DeleteDomain(id string) error {
 	return nil
 }
 
-// validateRuleRequest 校验创建 / 修改规则共用的字段，返回规范化的名称、检测方式和探测轮数。
-func validateRuleRequest(req model.CreateRuleRequest) (string, string, int, error) {
+type validatedRuleFields struct {
+	name            string
+	scheduleEnabled bool
+	cron            string
+	livenessEnabled bool
+	livenessCron    string
+	strategy        string
+	speedProbe      string
+	pingCount       int
+}
+
+// validateRuleRequest 校验创建 / 修改规则共用的字段，返回规范化结果。
+func validateRuleRequest(req model.CreateRuleRequest) (validatedRuleFields, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		return "", "", 0, &ValidationError{Message: "规则名称为必填项"}
+		return validatedRuleFields{}, &ValidationError{Message: "规则名称为必填项"}
 	}
 	if utf8.RuneCountInString(name) > 80 {
-		return "", "", 0, &ValidationError{Message: "规则名称不能超过 80 个字符"}
+		return validatedRuleFields{}, &ValidationError{Message: "规则名称不能超过 80 个字符"}
 	}
-	if _, err := schedule.Validate(req.Cron, time.Now()); err != nil {
-		return "", "", 0, &ValidationError{Message: err.Error()}
+	scheduleEnabled := true
+	if req.ScheduleEnabled != nil {
+		scheduleEnabled = *req.ScheduleEnabled
+	}
+	cron := strings.TrimSpace(req.Cron)
+	if scheduleEnabled || cron != "" {
+		if _, err := schedule.Validate(cron, time.Now()); err != nil {
+			return validatedRuleFields{}, &ValidationError{Message: err.Error()}
+		}
+	}
+	livenessEnabled := false
+	if req.LivenessEnabled != nil {
+		livenessEnabled = *req.LivenessEnabled
+	}
+	livenessCron := strings.TrimSpace(req.LivenessCron)
+	if livenessEnabled && livenessCron == "" {
+		livenessCron = model.DefaultLivenessCheckCron
+	}
+	if livenessEnabled || livenessCron != "" {
+		if _, err := schedule.Validate(livenessCron, time.Now()); err != nil {
+			return validatedRuleFields{}, &ValidationError{Message: "存活检测间隔不合法：" + err.Error()}
+		}
 	}
 	strategy := strings.ToLower(strings.TrimSpace(req.Strategy))
 	switch strategy {
-	case model.RuleStrategyAvailability, model.RuleStrategySpeed:
+	case model.RuleStrategyRandom, model.RuleStrategySpeed:
 	default:
-		return "", "", 0, &ValidationError{Message: "检测方式必须是 availability 或 speed"}
+		return validatedRuleFields{}, &ValidationError{Message: "节点选择方式必须是 random 或 speed"}
+	}
+	speedProbe := strings.ToLower(strings.TrimSpace(req.SpeedProbe))
+	if speedProbe == "" {
+		speedProbe = model.DefaultRuleSpeedProbe
+	}
+	switch speedProbe {
+	case model.RuleSpeedProbeTCPing, model.RuleSpeedProbePing:
+	default:
+		return validatedRuleFields{}, &ValidationError{Message: "速度检测方式必须是 ping 或 tcping"}
 	}
 	pingCount := req.PingCount
 	if pingCount == 0 {
 		pingCount = model.DefaultRulePingCount
 	}
 	if pingCount < model.MinRulePingCount || pingCount > model.MaxRulePingCount {
-		return "", "", 0, &ValidationError{Message: fmt.Sprintf("Ping 次数必须在 %d-%d 之间", model.MinRulePingCount, model.MaxRulePingCount)}
+		return validatedRuleFields{}, &ValidationError{Message: fmt.Sprintf("探测次数必须在 %d-%d 之间", model.MinRulePingCount, model.MaxRulePingCount)}
 	}
-	return name, strategy, pingCount, nil
+	return validatedRuleFields{
+		name:            name,
+		scheduleEnabled: scheduleEnabled,
+		cron:            cron,
+		livenessEnabled: livenessEnabled,
+		livenessCron:    livenessCron,
+		strategy:        strategy,
+		speedProbe:      speedProbe,
+		pingCount:       pingCount,
+	}, nil
 }
 
 // UpdateRule 整体替换规则配置，并同步绑定隧道上显示的规则名称。
 func (s *Store) UpdateRule(id string, req model.UpdateRuleRequest) (model.Rule, error) {
-	name, strategy, pingCount, err := validateRuleRequest(req)
+	fields, err := validateRuleRequest(req)
 	if err != nil {
 		return model.Rule{}, err
 	}
@@ -526,7 +585,7 @@ func (s *Store) UpdateRule(id string, req model.UpdateRuleRequest) (model.Rule, 
 	for i, existing := range s.rules {
 		if existing.ID == id {
 			index = i
-		} else if existing.Name == name {
+		} else if existing.Name == fields.name {
 			return model.Rule{}, &ConflictError{Message: "同名规则已经存在"}
 		}
 	}
@@ -540,12 +599,13 @@ func (s *Store) UpdateRule(id string, req model.UpdateRuleRequest) (model.Rule, 
 
 	now := time.Now().UTC()
 	rule := s.rules[index]
-	rule.Name, rule.Strategy, rule.PingCount = name, strategy, pingCount
-	rule.Cron, rule.IntervalHours = strings.TrimSpace(req.Cron), 0
+	rule.Name, rule.Strategy, rule.SpeedProbe, rule.PingCount = fields.name, fields.strategy, fields.speedProbe, fields.pingCount
+	rule.ScheduleEnabled, rule.Cron, rule.IntervalHours = fields.scheduleEnabled, fields.cron, 0
+	rule.LivenessEnabled, rule.LivenessCron = fields.livenessEnabled, fields.livenessCron
 	rule.Nodes = nodes
 	rule.NodeSelector, rule.NodesRefreshedAt = nil, nil
 	if req.NodeSelector != nil {
-		selector := *req.NodeSelector
+		selector := copySelector(*req.NodeSelector)
 		refreshedAt := now
 		rule.NodeSelector = &selector
 		rule.NodesRefreshedAt = &refreshedAt
@@ -557,10 +617,10 @@ func (s *Store) UpdateRule(id string, req model.UpdateRuleRequest) (model.Rule, 
 	s.rules[index] = rule
 
 	for i, tunnel := range s.tunnels {
-		if tunnel.RuleID != id || tunnel.RuleName == name {
+		if tunnel.RuleID != id || tunnel.RuleName == fields.name {
 			continue
 		}
-		tunnel.RuleName = name
+		tunnel.RuleName = fields.name
 		if err := s.save("tunnel", tunnel.ID, tunnel, nil); err != nil {
 			return model.Rule{}, err
 		}
@@ -593,12 +653,15 @@ func (s *Store) DeleteRule(id string) error {
 			return fmt.Errorf("删除 SQLite 规则记录失败: %w", err)
 		}
 	}
+	if err := s.deleteServiceChecksLocked(id + "|"); err != nil {
+		return err
+	}
 	s.rules = slices.Delete(s.rules, index, index+1)
 	return nil
 }
 
 func (s *Store) CreateRule(req model.CreateRuleRequest) (model.Rule, error) {
-	name, strategy, pingCount, err := validateRuleRequest(req)
+	fields, err := validateRuleRequest(req)
 	if err != nil {
 		return model.Rule{}, err
 	}
@@ -612,23 +675,27 @@ func (s *Store) CreateRule(req model.CreateRuleRequest) (model.Rule, error) {
 	}
 
 	rule := model.Rule{
-		ID:        newID("rul"),
-		Name:      name,
-		Cron:      strings.TrimSpace(req.Cron),
-		Strategy:  strategy,
-		PingCount: pingCount,
-		Nodes:     nodes,
-		CreatedAt: time.Now().UTC(),
+		ID:              newID("rul"),
+		Name:            fields.name,
+		ScheduleEnabled: fields.scheduleEnabled,
+		Cron:            fields.cron,
+		LivenessEnabled: fields.livenessEnabled,
+		LivenessCron:    fields.livenessCron,
+		Strategy:        fields.strategy,
+		SpeedProbe:      fields.speedProbe,
+		PingCount:       fields.pingCount,
+		Nodes:           nodes,
+		CreatedAt:       time.Now().UTC(),
 	}
 	if req.NodeSelector != nil {
-		selector := *req.NodeSelector
+		selector := copySelector(*req.NodeSelector)
 		refreshedAt := rule.CreatedAt
 		rule.NodeSelector = &selector
 		rule.NodesRefreshedAt = &refreshedAt
 	}
 
 	for _, existing := range s.rules {
-		if existing.Name == name {
+		if existing.Name == fields.name {
 			return model.Rule{}, &ConflictError{Message: "同名规则已经存在"}
 		}
 	}
@@ -649,7 +716,9 @@ func (s *Store) ReplaceRuleNodes(snapshot model.Rule, nodes []model.RuleNode) (m
 			continue
 		}
 		// 刷新期间规则可能被编辑过，旧条件匹配到的节点不能覆盖新节点池。
-		if rule.Plan() != snapshot.Plan() {
+		updatedChanged := (rule.UpdatedAt == nil) != (snapshot.UpdatedAt == nil) ||
+			(rule.UpdatedAt != nil && snapshot.UpdatedAt != nil && !rule.UpdatedAt.Equal(*snapshot.UpdatedAt))
+		if rule.Plan() != snapshot.Plan() || rule.ScheduleEnabled != snapshot.ScheduleEnabled || updatedChanged {
 			return copyRule(rule), nil
 		}
 		if rule.NodeSelector == nil {
@@ -722,6 +791,7 @@ func (s *Store) SaveTunnelRuntime(tunnel model.Tunnel) error {
 		current.Status = tunnel.Status
 		current.ProviderID, current.ProviderName = tunnel.ProviderID, tunnel.ProviderName
 		current.NodeID, current.NodeName = tunnel.NodeID, tunnel.NodeName
+		current.NodeHostname = tunnel.NodeHostname
 		current.RemoteID, current.RemoteAddress = tunnel.RemoteID, tunnel.RemoteAddress
 		current.RemotePort = tunnel.RemotePort
 		current.RemoteName = tunnel.RemoteName
@@ -743,6 +813,9 @@ func (s *Store) CreateTunnel(req model.CreateTunnelRequest) (model.Tunnel, error
 	if err != nil {
 		return model.Tunnel{}, err
 	}
+	if req.AutoStart != nil {
+		tunnel.AutoStart = *req.AutoStart
+	}
 	if tunnel.EffectiveNodeMode() != model.NodeModeManual {
 		ruleID, ruleName, err := s.resolveTunnelRule(req.RuleID)
 		if err != nil {
@@ -763,6 +836,44 @@ func (s *Store) CreateTunnel(req model.CreateTunnelRequest) (model.Tunnel, error
 	return tunnel, nil
 }
 
+// SetTunnelAutoStart 更新隧道的「程序启动时自动启动」偏好，不影响当前运行状态。
+func (s *Store) SetTunnelAutoStart(id string, enabled bool) (model.Tunnel, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index, tunnel := range s.tunnels {
+		if tunnel.ID != id {
+			continue
+		}
+		if tunnel.AutoStart == enabled {
+			return tunnel, nil
+		}
+		tunnel.AutoStart = enabled
+		if err := s.save("tunnel", tunnel.ID, tunnel, nil); err != nil {
+			return model.Tunnel{}, err
+		}
+		s.tunnels[index] = tunnel
+		return tunnel, nil
+	}
+	return model.Tunnel{}, &NotFoundError{Message: "隧道不存在"}
+}
+
+// ResetTunnelRuntimeStatuses 清除上次运行遗留的 running/starting 状态。
+// 后端启动时不存在托管子进程，先复位可避免部署分组误把旧状态当作仍在运行的同组成员。
+func (s *Store) ResetTunnelRuntimeStatuses() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for index := range s.tunnels {
+		if s.tunnels[index].Status != "running" && s.tunnels[index].Status != "starting" {
+			continue
+		}
+		s.tunnels[index].Status = "stopped"
+		if err := s.save("tunnel", s.tunnels[index].ID, s.tunnels[index], nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (s *Store) UpdateTunnel(id string, req model.EditTunnelRequest) (model.Tunnel, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -775,12 +886,16 @@ func (s *Store) UpdateTunnel(id string, req model.EditTunnelRequest) (model.Tunn
 			return model.Tunnel{}, err
 		}
 		updated.ID, updated.CreatedAt = current.ID, current.CreatedAt
+		updated.AutoStart = current.AutoStart
+		if req.AutoStart != nil {
+			updated.AutoStart = *req.AutoStart
+		}
 		if err := validateTunnelDependencies(updated, s.tunnels); err != nil {
 			return model.Tunnel{}, err
 		}
 		if updated.EffectiveNodeMode() == model.NodeModeManual {
 			updated.RuleID, updated.RuleName = "", ""
-		} else if strings.TrimSpace(req.RuleID) == "" {
+		} else if !req.RuleIDProvided && strings.TrimSpace(req.RuleID) == "" {
 			updated.RuleID, updated.RuleName = current.RuleID, current.RuleName
 		} else {
 			ruleID, ruleName, err := s.resolveTunnelRule(req.RuleID)
@@ -793,6 +908,7 @@ func (s *Store) UpdateTunnel(id string, req model.EditTunnelRequest) (model.Tunn
 			return model.Tunnel{}, err
 		}
 		s.tunnels[index] = updated
+		delete(s.dnsChecks, id)
 		return updated, nil
 	}
 	return model.Tunnel{}, &NotFoundError{Message: "隧道不存在"}
@@ -863,16 +979,19 @@ func (s *Store) ValidateTunnel(req model.EditTunnelRequest) (model.Tunnel, error
 // 避免编辑失败时破坏正在使用的远端绑定。
 func (s *Store) ValidateTunnelUpdate(id string, req model.EditTunnelRequest) (model.Tunnel, error) {
 	s.mu.RLock()
-	domains := append([]model.Domain(nil), s.domains...)
-	tunnels := append([]model.Tunnel(nil), s.tunnels...)
-	s.mu.RUnlock()
-	tunnel, err := normalizeTunnelConfig(req, domains)
+	defer s.mu.RUnlock()
+	tunnel, err := normalizeTunnelConfig(req, s.domains)
 	if err != nil {
 		return model.Tunnel{}, err
 	}
 	tunnel.ID = id
-	if err := validateTunnelDependencies(tunnel, tunnels); err != nil {
+	if err := validateTunnelDependencies(tunnel, s.tunnels); err != nil {
 		return model.Tunnel{}, err
+	}
+	if tunnel.EffectiveNodeMode() != model.NodeModeManual {
+		if _, _, err := s.resolveTunnelRule(req.RuleID); err != nil {
+			return model.Tunnel{}, err
+		}
 	}
 	return tunnel, nil
 }
@@ -1204,6 +1323,7 @@ func (s *Store) normalizeRuleNodes(nodes []model.RuleNode, allowEmpty bool) ([]m
 		}
 		seen[key] = struct{}{}
 		result = append(result, model.RuleNode{
+			ProviderKind: provider.Kind,
 			ProviderID:   providerID,
 			ProviderName: provider.Name,
 			NodeID:       nodeID,
@@ -1219,9 +1339,12 @@ func (s *Store) normalizeRuleNodes(nodes []model.RuleNode, allowEmpty bool) ([]m
 // 保留名称正则并按全部账户重新匹配，避免规则永久失效。
 func detachProviderFromRule(rule model.Rule, providerID string) (model.Rule, bool) {
 	changed := false
-	if rule.NodeSelector != nil && rule.NodeSelector.ProviderID == providerID {
-		selector := *rule.NodeSelector
-		selector.ProviderID = ""
+	if rule.NodeSelector != nil && (rule.NodeSelector.ProviderID == providerID || slices.Contains(rule.NodeSelector.ProviderIDs, providerID)) {
+		selector := copySelector(*rule.NodeSelector)
+		if selector.ProviderID == providerID {
+			selector.ProviderID = ""
+		}
+		selector.ProviderIDs = slices.DeleteFunc(selector.ProviderIDs, func(id string) bool { return id == providerID })
 		rule.NodeSelector = &selector
 		// 账户筛选变化后按全部账户重新匹配，清空刷新时间让后台按规则间隔重新计算。
 		rule.NodesRefreshedAt = nil
@@ -1247,6 +1370,7 @@ func detachProviderFromRule(rule model.Rule, providerID string) (model.Rule, boo
 func detachProviderFromTunnel(tunnel model.Tunnel) model.Tunnel {
 	tunnel.ProviderID, tunnel.ProviderName = "", ""
 	tunnel.NodeID, tunnel.NodeName = "", ""
+	tunnel.NodeHostname = ""
 	tunnel.RemoteID, tunnel.RemoteAddress = "", ""
 	tunnel.RemotePort = 0
 	tunnel.LastError = ""
@@ -1254,40 +1378,17 @@ func detachProviderFromTunnel(tunnel model.Tunnel) model.Tunnel {
 	return tunnel
 }
 
-// migrateLegacyRuleSchedules 把旧版只有 intervalHours 的规则转换为 cron 表达式，
-// 并为缺少 Ping 次数的旧规则补上默认值后写回。
-func (s *Store) migrateLegacyRuleSchedules() error {
-	for i, rule := range s.rules {
-		changed := false
-		if strings.TrimSpace(rule.Cron) == "" {
-			rule.Cron = schedule.FromHours(rule.IntervalHours)
-			changed = true
-		}
-		if rule.IntervalHours != 0 {
-			rule.IntervalHours = 0
-			changed = true
-		}
-		if rule.PingCount == 0 {
-			rule.PingCount = model.DefaultRulePingCount
-			changed = true
-		}
-		if !changed {
-			continue
-		}
-		if err := s.save("rule", rule.ID, rule, nil); err != nil {
-			return fmt.Errorf("迁移规则 %s 检测计划失败: %w", rule.ID, err)
-		}
-		s.rules[i] = rule
-	}
-	return nil
+func copySelector(selector model.RuleNodeSelector) model.RuleNodeSelector {
+	selector.Regions = slices.Clone(selector.Regions)
+	selector.ProviderIDs = slices.Clone(selector.ProviderIDs)
+	return selector
 }
 
 func copyRule(rule model.Rule) model.Rule {
 	copied := rule
 	copied.Nodes = append([]model.RuleNode{}, rule.Nodes...)
 	if rule.NodeSelector != nil {
-		selector := *rule.NodeSelector
-		selector.Regions = append([]string(nil), rule.NodeSelector.Regions...)
+		selector := copySelector(*rule.NodeSelector)
 		copied.NodeSelector = &selector
 	}
 	if rule.UpdatedAt != nil {

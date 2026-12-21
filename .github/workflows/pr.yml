@@ -1,0 +1,32 @@
+name: Pull request checks
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # GitHub gates external contributors before starting the workflow. Use an
+  # environment for same-repository branches, which that policy doesn't cover.
+  review:
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    name: Maintainer approval
+    environment: pr-checks
+    permissions: {}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: echo "Approved for testing"
+
+  build:
+    needs: review
+    if: >-
+      !cancelled() && (needs.review.result == 'success' ||
+      (needs.review.result == 'skipped' && github.event.pull_request.head.repo.fork))
+    uses: ./.github/workflows/build.yml

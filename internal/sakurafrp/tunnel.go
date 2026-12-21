@@ -82,7 +82,8 @@ func (s *Service) Nodes(ctx context.Context, accountID string) ([]provider.Node,
 		}
 		entry := provider.Node{
 			ID: id, Name: item.Name, Hostname: item.Host, Region: region, Status: status,
-			Loaded: item.Flag&nodeCreate == 0, Unavailable: item.VIP > info.Group.Level || item.Flag&nodePrivate != 0,
+			Premium: item.VIP > 0,
+			Loaded:  item.Flag&nodeCreate == 0, Unavailable: item.VIP > info.Group.Level || item.Flag&nodePrivate != 0,
 			Description: item.Description, Protocols: protocols, PortRange: "10240-65535",
 		}
 		if entry.Hostname != "" {

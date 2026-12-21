@@ -85,23 +85,52 @@ func CountInboundConnections(ctx context.Context, port int) (int, error) {
 	if port < 1 || port > 65535 {
 		return 0, fmt.Errorf("端口 %d 不在 1-65535 范围内", port)
 	}
+	counts, err := CountInboundConnectionsForPorts(ctx, []int{port})
+	if err != nil {
+		return 0, err
+	}
+	return counts[port], nil
+}
+
+// CountInboundConnectionsForPorts 一次读取系统 TCP 连接表，返回多个端口上已建立的连接数。
+// 结果会包含所有请求端口的计数，没有连接的端口为 0。
+func CountInboundConnectionsForPorts(ctx context.Context, ports []int) (map[int]int, error) {
+	targets := make(map[int]bool, len(ports))
+	result := make(map[int]int, len(ports))
+	for _, port := range ports {
+		if port < 1 || port > 65535 {
+			continue
+		}
+		targets[port] = true
+		result[port] = 0
+	}
+	if len(targets) == 0 {
+		return result, nil
+	}
 	if runtime.GOOS == "windows" {
 		output, err := commandOutput(ctx, "netstat", "-ano", "-p", "tcp")
 		if err != nil {
-			return 0, fmt.Errorf("读取 TCP 连接失败: %w", err)
+			return nil, fmt.Errorf("读取 TCP 连接失败: %w", err)
 		}
-		return countWindowsEstablished(output, port), nil
+		return countWindowsEstablishedPorts(output, targets), nil
 	}
 	output, err := commandOutput(ctx, "netstat", "-tn")
 	if err != nil {
-		return 0, fmt.Errorf("读取 TCP 连接失败: %w", err)
+		return nil, fmt.Errorf("读取 TCP 连接失败: %w", err)
 	}
-	return countUnixEstablished(output, port), nil
+	return countUnixEstablishedPorts(output, targets), nil
 }
 
 // countWindowsEstablished 解析 netstat -ano 的输出，统计目标端口上的已建立连接。
 func countWindowsEstablished(output []byte, port int) int {
-	count := 0
+	return countWindowsEstablishedPorts(output, map[int]bool{port: true})[port]
+}
+
+func countWindowsEstablishedPorts(output []byte, targets map[int]bool) map[int]int {
+	counts := make(map[int]int, len(targets))
+	for port := range targets {
+		counts[port] = 0
+	}
 	for _, raw := range strings.Split(string(output), "\n") {
 		fields := strings.Fields(strings.TrimSpace(raw))
 		if len(fields) < 4 || strings.TrimSuffix(strings.ToLower(fields[0]), "6") != "tcp" {
@@ -110,16 +139,23 @@ func countWindowsEstablished(output []byte, port int) int {
 		if !strings.EqualFold(fields[3], "ESTABLISHED") {
 			continue
 		}
-		if remotePort, _, ok := splitEndpoint(fields[2]); ok && remotePort == port {
-			count++
+		if remotePort, _, ok := splitEndpoint(fields[2]); ok && targets[remotePort] {
+			counts[remotePort]++
 		}
 	}
-	return count
+	return counts
 }
 
 // countUnixEstablished 解析 netstat -tn 的输出，统计目标端口上的已建立连接。
 func countUnixEstablished(output []byte, port int) int {
-	count := 0
+	return countUnixEstablishedPorts(output, map[int]bool{port: true})[port]
+}
+
+func countUnixEstablishedPorts(output []byte, targets map[int]bool) map[int]int {
+	counts := make(map[int]int, len(targets))
+	for port := range targets {
+		counts[port] = 0
+	}
 	for _, raw := range strings.Split(string(output), "\n") {
 		fields := strings.Fields(strings.TrimSpace(raw))
 		if len(fields) < 6 || strings.TrimSuffix(strings.ToLower(fields[0]), "6") != "tcp" {
@@ -128,11 +164,11 @@ func countUnixEstablished(output []byte, port int) int {
 		if !strings.EqualFold(fields[5], "ESTABLISHED") {
 			continue
 		}
-		if remotePort, _, ok := splitEndpoint(fields[4]); ok && remotePort == port {
-			count++
+		if remotePort, _, ok := splitEndpoint(fields[4]); ok && targets[remotePort] {
+			counts[remotePort]++
 		}
 	}
-	return count
+	return counts
 }
 
 func parseWindowsNetstat(output []byte, protocol string) []Port {

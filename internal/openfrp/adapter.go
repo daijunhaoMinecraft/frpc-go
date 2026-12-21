@@ -154,13 +154,20 @@ func (s *Service) Nodes(ctx context.Context, providerID string) ([]provider.Node
 			portRange = "1024-65535"
 		}
 		result = append(result, provider.Node{
-			ID:           strconv.Itoa(node.ID),
-			Name:         node.Name,
-			Hostname:     node.Hostname,
-			Port:         node.Port,
-			Region:       regionLabel(node.Region),
-			Status:       status,
-			Bandwidth:    bandwidth,
+			ID:        strconv.Itoa(node.ID),
+			Name:      node.Name,
+			Hostname:  node.Hostname,
+			Port:      node.Port,
+			Region:    regionLabel(node.Region),
+			Status:    status,
+			Bandwidth: bandwidth,
+			Premium: len(groups) > 0 && !slices.ContainsFunc(groups, func(group string) bool {
+				switch strings.ToLower(group) {
+				case "normal", "default", "free", "user", "basic", "0", "普通用户":
+					return true
+				}
+				return false
+			}),
 			Loaded:       node.FullyLoaded,
 			NeedRealName: node.NeedRealName,
 			Unavailable:  unavailable,

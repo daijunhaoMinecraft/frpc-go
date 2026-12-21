@@ -1,14 +1,15 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  Button, Combobox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
+  Button, Checkbox, Combobox, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle,
   Field, Input, MessageBar, MessageBarBody, Option, Select, Textarea, makeStyles, tokens,
 } from '@fluentui/react-components'
 import { ArrowShuffleRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../../api/client'
-import type { FrpcDomain, FrpcRule, LocalPort, Tunnel, TunnelNodeMode, TunnelOptions, TunnelProtocol } from '../../api/types'
+import type { FrpProvider, FrpcDomain, FrpcRule, LocalPort, Tunnel, TunnelNodeMode, TunnelOptions, TunnelProtocol } from '../../api/types'
 import { useRemoteData } from '../../hooks/useRemoteData'
+import { LiveSelection } from '../selections/LiveSelection'
 import { sakuraMuxProfileLabel, tunnelOptionBadges } from './tunnelOptions'
 
 const protocols: TunnelProtocol[] = ['tcp', 'udp', 'http', 'https']
@@ -18,36 +19,38 @@ const nodeModeLabels: Record<TunnelNodeMode, string> = {
   match: '指定隧道的节点',
 }
 
+const twoColumns = {
+  display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalM, minWidth: 0,
+  '@media (max-width: 560px)': { gridTemplateColumns: 'minmax(0, 1fr)' },
+} as const
+
 const useStyles = makeStyles({
-  surface: {
-    display: 'flex', flexDirection: 'column', width: 'min(620px, calc(100vw - 28px))', maxWidth: '620px',
-    height: 'min(780px, calc(100dvh - 28px))', maxHeight: 'calc(100dvh - 28px)', overflow: 'hidden',
-  },
   portSurface: { width: 'min(680px, calc(100vw - 28px))', maxWidth: '680px', maxHeight: 'calc(100dvh - 28px)', minWidth: 0, overflow: 'hidden' },
   form: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 },
   body: { display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0, overflow: 'hidden' },
   content: {
     display: 'grid', alignContent: 'start', flex: '1 1 auto', gap: tokens.spacingVerticalL,
-    minHeight: 0, overflowY: 'auto', overflowX: 'hidden',
+    minHeight: 0, gridTemplateColumns: 'minmax(0, 1fr)', overflowY: 'auto', overflowX: 'hidden',
   },
   fields: { display: 'grid', gap: tokens.spacingVerticalM },
   portContent: { width: '100%', maxWidth: '100%', minWidth: 0, overflowX: 'hidden' },
-  section: { display: 'grid', gap: tokens.spacingVerticalM, minWidth: 0 },
+  section: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalM, minWidth: 0 },
   sectionHeader: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
   sectionTitle: {
     flex: '0 0 auto', fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightSemibold,
     color: tokens.colorNeutralForeground3, letterSpacing: '0.03em',
   },
   sectionDivider: { flex: '1 1 auto', height: '1px', backgroundColor: tokens.colorNeutralStroke3 },
-  row: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalM, minWidth: 0 },
+  row: twoColumns,
   endpointRow: {
     display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(92px, 0.5fr) auto',
     alignItems: 'center', gap: tokens.spacingHorizontalXS, minWidth: 0,
+    '@media (max-width: 560px)': { gridTemplateColumns: 'minmax(0, 1fr) auto minmax(86px, 0.55fr)' },
   },
   endpointColon: { color: tokens.colorNeutralForeground3 },
-  endpointButton: { whiteSpace: 'nowrap' },
+  endpointButton: { whiteSpace: 'nowrap', '@media (max-width: 560px)': { gridColumn: '1 / -1', justifySelf: 'start' } },
   advancedPanel: {
-    display: 'grid', border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium,
+    display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium,
     overflow: 'hidden', backgroundColor: tokens.colorNeutralBackground1, minWidth: 0,
   },
   advancedToggle: {
@@ -62,11 +65,11 @@ const useStyles = makeStyles({
     fontSize: tokens.fontSizeBase200, fontWeight: tokens.fontWeightRegular, color: tokens.colorNeutralForeground3,
   },
   advancedBody: {
-    display: 'grid', gap: tokens.spacingVerticalM, padding: tokens.spacingHorizontalM,
+    display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalM, padding: tokens.spacingHorizontalM,
     borderTop: `1px solid ${tokens.colorNeutralStroke2}`, minWidth: 0,
   },
-  target: { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: tokens.spacingHorizontalM, minWidth: 0 },
-  webTarget: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(150px, 1fr)', gap: tokens.spacingHorizontalM, minWidth: 0 },
+  target: twoColumns,
+  webTarget: twoColumns,
   portSearch: { width: '100%' },
   portList: { display: 'flex', flexDirection: 'column', width: '100%', minWidth: 0, maxHeight: 'min(360px, 42vh)', overflowY: 'auto', overflowX: 'hidden', border: `1px solid ${tokens.colorNeutralStroke2}`, borderRadius: tokens.borderRadiusMedium, backgroundColor: tokens.colorNeutralBackground1 },
   portGroup: { display: 'grid', flex: '0 0 auto', gap: tokens.spacingVerticalXS, minWidth: 0, padding: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`, ':not(:last-child)': { borderBottom: `1px solid ${tokens.colorNeutralStroke3}` } },
@@ -84,23 +87,16 @@ const useStyles = makeStyles({
   portInputRow: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
   portInput: { flex: '1 1 auto', minWidth: 0 },
   randomPortButton: { flex: '0 0 auto', whiteSpace: 'nowrap' },
-  optionGroup: { display: 'grid', gap: tokens.spacingVerticalM, minWidth: 0 },
+  optionGroup: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalM, minWidth: 0 },
   optionTitle: { fontSize: tokens.fontSizeBase300, fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground2 },
   optionChecks: {
-    display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+    ...twoColumns,
     gap: `${tokens.spacingVerticalS} ${tokens.spacingHorizontalM}`,
-  },
-  '@media (max-width: 520px)': {
-    target: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    row: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    webTarget: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    optionChecks: { gridTemplateColumns: 'minmax(0, 1fr)' },
-    endpointRow: { gridTemplateColumns: 'minmax(0, 1fr) auto minmax(92px, 0.5fr)' },
-    endpointButton: { gridColumn: '1 / -1', justifySelf: 'start' },
   },
 })
 
 interface AddTunnelDialogProps {
+  providers: FrpProvider[]
   domains: FrpcDomain[]
   rules: FrpcRule[] | null
   tunnel?: Tunnel
@@ -109,7 +105,7 @@ interface AddTunnelDialogProps {
   onSaved: (tunnel: Tunnel) => void
 }
 
-export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, onSaved }: AddTunnelDialogProps) {
+export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, onOpenRules, onSaved }: AddTunnelDialogProps) {
   const classes = useStyles()
   const [protocol, setProtocol] = useState<TunnelProtocol>(tunnel?.protocol ?? 'tcp')
   const [ruleId, setRuleId] = useState(tunnel?.ruleId ?? '')
@@ -129,6 +125,7 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
   const [baseDomainId, setBaseDomainId] = useState(tunnel?.domainId ?? domains[0]?.id ?? '')
   const [customHostname, setCustomHostname] = useState(tunnel?.hostname ?? '')
   const [localPort, setLocalPort] = useState(tunnel ? String(tunnel.localPort) : '')
+  const [autoStart, setAutoStart] = useState(tunnel?.autoStart ?? false)
   const [remotePortMode, setRemotePortMode] = useState<'auto' | 'fixed' | 'match'>(
     tunnel?.remotePortMode ?? (tunnel ? 'auto' : 'fixed'),
   )
@@ -176,6 +173,7 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
   const portFollows = (protocol === 'tcp' || protocol === 'udp') && remotePortMode === 'match'
   const effectiveNodeMode: TunnelNodeMode = portFollows ? 'match' : nodeMode
   const followsTunnel = effectiveNodeMode === 'match'
+  const deploying = submitting && Boolean(tunnel) && (web || Boolean(tunnel?.recovering)) && effectiveNodeMode === 'schedule'
   const allTunnels = tunnelData.data ?? []
   const allNodes = allNodesData.data ?? []
   const manualProviders = Array.from(
@@ -207,25 +205,32 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
     ...tunnelOptionBadges(options),
   ].filter(Boolean).join(' · ')
   const setOption = (patch: Partial<TunnelOptions>) => setOptions((current) => ({ ...current, ...patch }))
-  const selectedProviderKind = (() => {
-    if (effectiveNodeMode === 'manual') {
-      return allNodes.find((node) => node.providerId === manualProviderId)?.providerKind ?? ''
-    }
-    const providerId = followsTunnel ? selectedTarget?.providerId : tunnel?.providerId
-    return providerId ? allNodes.find((node) => node.providerId === providerId)?.providerKind ?? '' : ''
-  })()
+  const kindsByAccount = new Map(providers.map((item) => [item.id, item.kind]))
+  for (const item of manualProviders) kindsByAccount.set(item.id, item.kind)
+  const effectiveRuleId = followsTunnel ? selectedTarget?.ruleId : ruleId
+  const rule = rules?.find((item) => item.id === effectiveRuleId)
+  const fixedAccount = effectiveNodeMode === 'manual' ? manualProviderId : followsTunnel ? selectedTarget?.providerId : ''
+  const selector = rule?.nodeSelector
+  const scopedIds = selector?.providerIds ?? (selector?.providerId ? [selector.providerId] : [])
+  const candidateKinds = fixedAccount
+    ? [kindsByAccount.get(fixedAccount)]
+    : rule?.nodes.length
+      ? rule.nodes.map((node) => node.providerKind || kindsByAccount.get(node.providerId))
+      : (scopedIds.length ? scopedIds.map((id) => kindsByAccount.get(id)) : [...kindsByAccount.values()])
+  const kinds = new Set(candidateKinds.filter((kind): kind is string => Boolean(kind) &&
+    (Boolean(fixedAccount) || providerCatalog.data?.find((item) => item.kind === kind)?.capabilities.nodeOptimization !== false)))
+  const isLoliaProvider = kinds.size === 1 && kinds.has('loliafrp')
   const showProviderOptions = !(effectiveNodeMode === 'manual' && !manualProviderId)
-  const showOpenFrpOptions = showProviderOptions && (selectedProviderKind === 'openfrp' || selectedProviderKind === '')
-  const showSakuraOptions = showProviderOptions && (selectedProviderKind === 'sakurafrp' || selectedProviderKind === '')
-  const showOptionScopeHint = showProviderOptions && selectedProviderKind === '' &&
-    (effectiveNodeMode === 'schedule' || effectiveNodeMode === 'match')
+  const showOpenFrpOptions = showProviderOptions && kinds.has('openfrp')
+  const showSakuraOptions = showProviderOptions && kinds.has('sakurafrp')
+  const showOptionScopeHint = showProviderOptions && kinds.size > 1
   const targetOptionsLoaded = tunnelData.data !== null
   const submitBlocked = submitting ||
     (followsTunnel && (!targetOptionsLoaded || !selectedTargetEligible)) ||
     (effectiveNodeMode === 'manual' && !manualReady)
 
   async function fillRandomPort() {
-    if (randomPortLoading) return
+    if (randomPortLoading || isLoliaProvider) return
     setRandomPortLoading(true)
     setRandomPortError(null)
     try {
@@ -283,9 +288,14 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
         extra: (options.extra ?? '').trim(),
       }
       if (!optionPayload.sakuraMuxProfile) optionPayload.sakuraMuxKey = ''
+      const loliaBlankRandomPort = isLoliaProvider &&
+        (protocol === 'tcp' || protocol === 'udp') &&
+        remotePortMode === 'fixed' &&
+        fixedRemotePort.trim() === ''
+      const submittedRemotePortMode = loliaBlankRandomPort ? 'auto' : remotePortMode
       const input = {
         name: field('name'), description: field('description'), protocol,
-        ...(!tunnel && effectiveNodeMode === 'schedule' && ruleId ? { ruleId } : {}),
+        ...(effectiveNodeMode === 'schedule' ? { ruleId } : {}),
         localIp: field('localIp'), localPort: Number(localPort),
         nodeMode: effectiveNodeMode,
         ...(effectiveNodeMode === 'manual' && selectedManualNode ? {
@@ -296,11 +306,12 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
         } : {}),
         matchTunnelId: needsFollowTarget ? matchTunnelId : '',
         ...(protocol === 'tcp' || protocol === 'udp' ? {
-          remotePortMode,
-          fixedRemotePort: remotePortMode === 'fixed' ? Number(fixedRemotePort) : 0,
+          remotePortMode: submittedRemotePortMode,
+          fixedRemotePort: submittedRemotePortMode === 'fixed' ? Number(fixedRemotePort) : 0,
         } : {}),
         proxyProtocol,
         options: optionPayload,
+        autoStart,
         ...(web ? customMode
           ? { domainId: baseDomainId, hostname: customHostname.trim() }
           : { domainId: domainChoice, subdomain: field('subdomain') } : {}),
@@ -318,11 +329,16 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
   return (
     <>
     <Dialog open={!portPickerOpen} onOpenChange={(_, data) => { if (!data.open && !submitting && !portPickerOpen) onClose() }}>
-      <DialogSurface className={classes.surface}>
+      <DialogSurface className="tunnel-editor" data-deploying={deploying}>
         <form onSubmit={create} className={classes.form}>
           <DialogBody className={classes.body}>
             <DialogTitle>{tunnel ? '编辑隧道' : '新建隧道'}</DialogTitle>
             <DialogContent className={classes.content}>
+              {deploying && (
+                <div className="tunnel-editor-progress">
+                  <LiveSelection deploying />
+                </div>
+              )}
               <section className={classes.section}>
                 <div className={classes.sectionHeader}>
                   <span className={classes.sectionTitle}>基础信息</span>
@@ -378,6 +394,12 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                 <span className={classes.portMeta}>
                   {localPort ? `当前内网端口 ${localPort}。` : ''}点击「选择端口」可按程序选择本机 {listenerProtocol.toUpperCase()} 监听端口。
                 </span>
+                <Checkbox
+                  checked={autoStart}
+                  disabled={submitting}
+                  label="程序启动时自动启动"
+                  onChange={(_, data) => setAutoStart(data.checked === true)}
+                />
               </section>
 
               <section className={classes.section}>
@@ -392,9 +414,13 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                     label="外网端口"
                     hint={remotePortMode === 'auto'
                       ? effectiveNodeMode === 'manual'
-                        ? '每次启动会在普通创建所选节点上重新随机分配端口'
+                        ? (isLoliaProvider
+                          ? '每次启动会由服务端重新随机分配端口'
+                          : '每次启动会在普通创建所选节点上重新随机分配端口')
                         : '每次启动会先优选节点，再随机分配符合节点条件的端口'
-                      : undefined}
+                      : isLoliaProvider
+                        ? '留空表示由服务端随机分配端口'
+                        : undefined}
                   >
                     <Select value={remotePortMode} onChange={(_, data) => {
                       const nextMode = data.value as 'auto' | 'fixed' | 'match'
@@ -411,9 +437,9 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                     <Field
                       className={classes.field}
                       label="端口"
-                      required
-                      validationMessage={randomPortError ?? undefined}
-                      validationState={randomPortError ? 'error' : undefined}
+                      required={!isLoliaProvider}
+                      validationMessage={isLoliaProvider ? undefined : randomPortError ?? undefined}
+                      validationState={!isLoliaProvider && randomPortError ? 'error' : undefined}
                     >
                       <div className={classes.portInputRow}>
                         <Input
@@ -423,19 +449,21 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                           max={65535}
                           value={fixedRemotePort}
                           onChange={(_, data) => { setFixedRemotePort(data.value); setRandomPortError(null) }}
-                          placeholder="1-65535"
-                          required
+                          placeholder={isLoliaProvider ? '留空随机分配' : '1-65535'}
+                          required={!isLoliaProvider}
                         />
-                        <Button
-                          type="button"
-                          className={classes.randomPortButton}
-                          appearance="secondary"
-                          icon={<ArrowShuffleRegular aria-hidden="true" />}
-                          disabled={submitting || randomPortLoading || (effectiveNodeMode === 'manual' && !manualReady)}
-                          onClick={() => void fillRandomPort()}
-                        >
-                          {randomPortLoading ? '获取中…' : '随机端口'}
-                        </Button>
+                        {!isLoliaProvider ? (
+                          <Button
+                            type="button"
+                            className={classes.randomPortButton}
+                            appearance="secondary"
+                            icon={<ArrowShuffleRegular aria-hidden="true" />}
+                            disabled={submitting || randomPortLoading || (effectiveNodeMode === 'manual' && !manualReady)}
+                            onClick={() => void fillRandomPort()}
+                          >
+                            {randomPortLoading ? '获取中…' : '随机端口'}
+                          </Button>
+                        ) : null}
                       </div>
                     </Field>
                   ) : <div />}
@@ -632,9 +660,11 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                     <MessageBar intent="warning"><MessageBarBody>读取隧道列表失败：{tunnelData.error}</MessageBarBody></MessageBar>
                   ) : null}
                 </>
-              ) : !tunnel && rules ? (
+              ) : rules ? (
                 rules.length > 0 ? (
-                  <Field label="调度规则" hint="不指定时使用全部可用账户节点，保存后也可以在隧道卡片中更改。">
+                  <Field label="调度规则" hint={kinds.size > 0
+                    ? `候选服务商 · ${Array.from(kinds, providerKindName).join('、')}`
+                    : '不指定时使用全部支持优选的账户。'}>
                     <Select
                       name="ruleId"
                       value={ruleId}
@@ -679,7 +709,7 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                   >
                     <span>服务商选项</span>
                     <span className={classes.advancedSummary}>
-                      {advancedOpen ? '收起' : optionSummary || '展开配置'}
+                      {advancedOpen ? '收起' : optionSummary || Array.from(kinds, providerKindName).join('、') || '展开配置'}
                     </span>
                   </button>
                   {advancedOpen && (
@@ -886,11 +916,20 @@ export function AddTunnelDialog({ domains, rules, tunnel, onClose, onOpenRules, 
                 </div>
               </section>
               <Field label="备注"><Input name="description" defaultValue={tunnel?.description} maxLength={500} /></Field>
+              {tunnel && web && (
+                <MessageBar intent="info" layout="multiline">
+                  <MessageBarBody>
+                    保存后将重建并启动远端隧道。更换域名时仅清理不再共用的旧自动解析记录。
+                  </MessageBarBody>
+                </MessageBar>
+              )}
               {requestError && <MessageBar intent="error"><MessageBarBody>{requestError}</MessageBarBody></MessageBar>}
             </DialogContent>
             <DialogActions>
               <Button type="button" disabled={submitting} onClick={onClose}>取消</Button>
-              <Button type="submit" appearance="primary" disabled={submitBlocked}>{submitting ? '正在保存…' : tunnel ? '保存修改' : '保存'}</Button>
+              <Button type="submit" appearance="primary" disabled={submitBlocked}>
+                {submitting ? '正在保存…' : tunnel && web ? '保存并启动' : tunnel ? '保存修改' : '保存'}
+              </Button>
             </DialogActions>
           </DialogBody>
         </form>

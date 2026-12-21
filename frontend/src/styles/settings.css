@@ -179,6 +179,28 @@
   max-width: 280px;
 }
 
+.dns-check-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(160px, 1fr);
+  gap: 16px;
+}
+
+.github-download-example {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  color: var(--colorNeutralForeground2);
+  background: var(--colorNeutralBackground2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.github-download-example strong {
+  color: var(--colorBrandForeground1);
+}
+
 .about-product {
   gap: 14px;
 }
@@ -229,6 +251,7 @@
 }
 
 @media (max-width: 580px) {
+  .dns-check-fields { grid-template-columns: minmax(0, 1fr); }
   .settings-layout, .settings-controls { gap: 14px; }
   .theme-options { gap: 8px; }
   .theme-option { padding: 6px; gap: 8px; }

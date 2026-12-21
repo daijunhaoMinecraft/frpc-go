@@ -66,7 +66,7 @@ func selectionNotification(record model.SelectionRecord) (string, string) {
 		ruleName = "自动选择"
 	}
 	description.WriteString("\n\n规则：" + ruleName)
-	description.WriteString("\n\n策略：" + strategyLabel(record.Strategy))
+	description.WriteString("\n\n策略：" + strategyLabel(record.Strategy, record.SpeedProbe))
 	if probe, ok := chosenProbe(record.Probes); ok {
 		description.WriteString("\n\n最终节点：" + probeNodeLabel(probe))
 		if probe.Address != "" {
@@ -101,13 +101,20 @@ func notifyEventLabel(event string) string {
 	}
 }
 
-// strategyLabel 返回检测策略的中文名称。
-func strategyLabel(strategy string) string {
+// strategyLabel 返回节点选择方式的中文名称。
+func strategyLabel(strategy, speedProbe string) string {
 	switch strategy {
 	case model.RuleStrategySpeed:
-		return "速度优先"
-	case model.RuleStrategyAvailability, "":
-		return "可用性优先"
+		if speedProbe == model.RuleSpeedProbePing {
+			return "连接速度（Ping）"
+		}
+		return "连接速度（TCPing）"
+	case model.RuleStrategyRandom:
+		return "随机选择"
+	case "availability":
+		return "节点可用性（旧版）"
+	case "":
+		return "连接速度（TCPing）"
 	default:
 		return strategy
 	}

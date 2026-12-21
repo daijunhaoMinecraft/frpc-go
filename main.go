@@ -2,13 +2,16 @@ package main
 
 import (
 	"context"
+	_ "embed"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -17,11 +20,13 @@ import (
 
 	"frpc-go/internal/httpapi"
 	"frpc-go/internal/loliafrp"
+	"frpc-go/internal/monitor"
 	"frpc-go/internal/openfrp"
 	"frpc-go/internal/provider"
 	"frpc-go/internal/rules"
 	"frpc-go/internal/sakurafrp"
 	"frpc-go/internal/store"
+	"frpc-go/internal/telemetry"
 	"frpc-go/internal/tunnels"
 )
 
@@ -34,7 +39,15 @@ const (
 	defaultDBPath     = "data/frpc-go.sqlite"
 )
 
+//go:embed VERSION
+var versionFile string
+
 func main() {
+	version := strings.TrimSpace(versionFile)
+	if len(os.Args) == 2 && os.Args[1] == "--version" {
+		fmt.Println("frpc-go", version)
+		return
+	}
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 
 	if os.Getenv(gin.EnvGinMode) == "" {
@@ -97,7 +110,10 @@ func main() {
 	providers.Register(loliaService)
 	ruleService := rules.New(data, providers, logger)
 	tunnelService := tunnels.New(data, providers, logger)
-	router := httpapi.New(data, logger, distDir, providers, ruleService, tunnelService)
+	monitorService := monitor.New(data, providers, logger)
+	monitorService.SetUnhealthyHandler(tunnelService.HandleLivenessFailure)
+	telemetryService := telemetry.New(data, providers)
+	router := httpapi.New(data, logger, distDir, providers, ruleService, tunnelService, telemetryService)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		logger.Fatalf("HTTP 服务启动失败: %v", err)
@@ -119,6 +135,12 @@ func main() {
 	})
 	workers.Go(func() {
 		tunnelService.Run(ctx)
+	})
+	workers.Go(func() {
+		monitorService.Run(ctx)
+	})
+	workers.Go(func() {
+		telemetryService.Run(ctx)
 	})
 	// 启动后刷新各家账户摘要，修正旧版本保存的实名状态、流量单位与配额。
 	workers.Go(func() {
@@ -142,7 +164,7 @@ func main() {
 		}
 	}()
 
-	logger.Printf("frpc 控制台已启动: http://%s", addr)
+	logger.Printf("frpc 控制台 %s 已启动: http://%s", version, addr)
 	logger.Printf("前端静态目录: %s", distDir)
 	logger.Printf("REST API 前缀: /api")
 

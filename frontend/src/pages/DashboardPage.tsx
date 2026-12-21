@@ -1,3 +1,5 @@
+import { useState } from 'react'
+
 import {
   Button,
   MessageBar,
@@ -11,6 +13,7 @@ import { CloudRegular } from '@fluentui/react-icons'
 import { api } from '../api/client'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
+import { DashboardLivePanel } from '../components/dashboard/DashboardLivePanel'
 import { ProviderTrafficOverviewPanel } from '../components/providers/ProviderTrafficOverviewPanel'
 import { useRemoteData } from '../hooks/useRemoteData'
 
@@ -39,26 +42,30 @@ const TRAFFIC_OVERVIEW_DAYS = 7
 const loadTrafficOverview = () => api.providers.trafficOverview(TRAFFIC_OVERVIEW_DAYS)
 
 interface DashboardPageProps {
+  active: boolean
   onOpenProviders: () => void
+  onOpenTunnels: () => void
 }
 
-/** 仪表盘：汇总各服务商账户的今日流量与最近 7 天趋势，可按账户筛选。 */
-export function DashboardPage({ onOpenProviders }: DashboardPageProps) {
+/** 仪表盘：汇总各服务商账户的流量趋势、隧道连接数与用户实时速率。 */
+export function DashboardPage({ active, onOpenProviders, onOpenTunnels }: DashboardPageProps) {
   const classes = useStyles()
   const accounts = useRemoteData(api.providers.list)
   const overview = useRemoteData(loadTrafficOverview)
+  const [liveRefreshKey, setLiveRefreshKey] = useState(0)
   const list = accounts.data ?? []
 
   const refresh = () => {
     accounts.reload()
     overview.reload()
+    setLiveRefreshKey((current) => current + 1)
   }
 
   return (
     <section className={classes.page}>
       <PageHeader
         title="仪表盘"
-        description="查看服务商账户的流量使用与最近 7 天趋势。"
+        description="查看服务商账户的流量使用与最近 7 天趋势，以及隧道连接数和用户实时速率。"
       />
 
       {accounts.error ? (
@@ -85,13 +92,20 @@ export function DashboardPage({ onOpenProviders }: DashboardPageProps) {
           }
         />
       ) : (
-        <ProviderTrafficOverviewPanel
-          accounts={list}
-          overview={overview.data}
-          loading={overview.loading}
-          error={overview.error}
-          onRefresh={refresh}
-        />
+        <>
+          <ProviderTrafficOverviewPanel
+            accounts={list}
+            overview={overview.data}
+            loading={overview.loading}
+            error={overview.error}
+            onRefresh={refresh}
+          />
+          <DashboardLivePanel
+            active={active}
+            refreshKey={liveRefreshKey}
+            onOpenTunnels={onOpenTunnels}
+          />
+        </>
       )}
     </section>
   )

@@ -7,6 +7,7 @@ import {
   MessageBar,
   MessageBarBody,
   Spinner,
+  Switch,
 } from '@fluentui/react-components'
 import { SaveRegular } from '@fluentui/react-icons'
 
@@ -49,7 +50,8 @@ export function TrafficThresholdSettings() {
 
 function TrafficThresholdForm({ initial }: { initial: Settings }) {
   const initialValue = initial.trafficThresholdMiB ?? 0
-  const [saved, setSaved] = useState(initialValue)
+  const [saved, setSaved] = useState(initial)
+  const [premium, setPremium] = useState(initial.preferPremiumNodes)
   const [value, setValue] = useState(String(initialValue))
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -66,14 +68,14 @@ function TrafficThresholdForm({ initial }: { initial: Settings }) {
     setError('')
     setNotice('')
     try {
-      const settings = await api.settings.setTrafficThreshold(parsed)
+      const settings = await api.settings.setScheduling(parsed, premium)
       const next = settings.trafficThresholdMiB ?? 0
-      setSaved(next)
+      setSaved(settings)
       setValue(String(next))
       setNotice(
         next === 0
-          ? '已关闭剩余流量阈值保护。'
-          : `已保存，剩余流量低于 ${formatTrafficMiB(next)} 时将自动停用并重新优选。`,
+          ? '已保存调度偏好，流量保护已关闭。'
+          : `已保存，剩余流量不超过 ${formatTrafficMiB(next)} 时将停止使用该账户。`,
       )
     } catch (failure) {
       setError(getErrorMessage(failure))
@@ -90,13 +92,17 @@ function TrafficThresholdForm({ initial }: { initial: Settings }) {
         void save()
       }}
     >
+      <Field hint="优先选择服务商标记为 VIP 或限定高级用户组的可用节点。同档节点仍按规则测速或随机排序。">
+        <Switch label="高级节点优先" checked={premium} disabled={busy}
+          onChange={(_, data) => { setPremium(data.checked); setNotice(''); setError('') }} />
+      </Field>
       <Field
         label="剩余流量阈值"
-        className="traffic-threshold-field"
-        hint={`账户剩余流量低于该值时，将停止使用该账户并重新优选隧道；设为 0 表示关闭。（当前：${saved === 0 ? '关闭' : formatTrafficMiB(saved)}）`}
+        hint="每分钟检查一次。剩余流量达到或低于阈值时，调度隧道切换账户，固定节点隧道停止。订阅「节点优选结果」可接收推送。填 0 关闭。"
         validationMessage={invalid ?? undefined}
       >
         <Input
+          className="traffic-threshold-field"
           type="number"
           min={0}
           step={1}
@@ -115,7 +121,7 @@ function TrafficThresholdForm({ initial }: { initial: Settings }) {
           type="submit"
           appearance="primary"
           icon={<SaveRegular />}
-          disabled={busy || Boolean(invalid) || parsed === saved}
+          disabled={busy || Boolean(invalid) || (parsed === saved.trafficThresholdMiB && premium === saved.preferPremiumNodes)}
         >
           {busy ? '保存中…' : '保存修改'}
         </Button>

@@ -157,6 +157,7 @@ type AuthResult struct {
 
 // Node 是跨服务商统一的节点展示结构。
 type Node struct {
+	Premium      bool     `json:"premium,omitempty"`
 	ID           string   `json:"id"`
 	Name         string   `json:"name"`
 	Hostname     string   `json:"hostname"`
@@ -190,9 +191,11 @@ type Tunnel struct {
 	LocalAddress  string `json:"localAddress"`
 	RemoteAddress string `json:"remoteAddress"`
 	Node          string `json:"node"`
-	Online        bool   `json:"online"`
-	Enabled       bool   `json:"enabled"`
-	RemotePort    int    `json:"remotePort,omitempty"`
+	// 部分服务商仅在创建隧道后返回节点地址。
+	NodeHostname string `json:"-"`
+	Online       bool   `json:"online"`
+	Enabled      bool   `json:"enabled"`
+	RemotePort   int    `json:"remotePort,omitempty"`
 	// Managed 表示该远端隧道由本软件创建，不对用户展示为“原有隧道”。
 	Managed bool `json:"-"`
 }
@@ -229,6 +232,9 @@ type ClientRuntime struct {
 type ProcessStartOptions struct {
 	ReadyPattern *regexp.Regexp
 	OnReady      func()
+	// OnOutput 会在每行已脱敏的 frpc stdout/stderr 上回调，供适配器提取运行期信息；
+	// 日志缓冲仍完整保留原始输出，不依赖该回调做隧道归属匹配。
+	OnOutput     func(string)
 	ConfigText   string
 	ConfigFormat string
 	// ConfigFlag 是配置文件启动参数。空值使用兼容大多数 frpc 版本的 -c。
@@ -270,10 +276,11 @@ type ProcessStatus struct {
 // ProcessRun 是同一时刻实际运行的一条独立 frpc 进程。
 // 原有隧道与受管隧道可以同时运行，因此进度状态需要保留每个进程所属账户与远端隧道。
 type ProcessRun struct {
-	ProviderID string   `json:"providerId"`
-	PID        int      `json:"pid,omitempty"`
-	State      string   `json:"state"`
-	TunnelIDs  []string `json:"tunnelIds"`
+	ProviderID string     `json:"providerId"`
+	PID        int        `json:"pid,omitempty"`
+	State      string     `json:"state"`
+	StartedAt  *time.Time `json:"startedAt,omitempty"`
+	TunnelIDs  []string   `json:"tunnelIds"`
 }
 
 // LogEntry 是进程输出或后端生命周期事件。日志不包含按输出内容推断的隧道归属。

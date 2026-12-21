@@ -1,8 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 
 import {
   Badge,
   Button,
+  Select,
   Text,
   makeStyles,
   tokens,
@@ -15,14 +17,18 @@ import {
 } from '@fluentui/react-icons'
 
 import type { SelectionProbe, SelectionRecord } from '../../api/types'
+import type { ProbeGroup, SortState } from './selectionMeta'
 import {
   formatLatency,
   formatProbeMedian,
-  getProbeMedian,
+  defaultProbeSort,
   getProbeOutcome,
   getRoundCount,
   getRoundHeader,
   getSelectionExcludeLabel,
+  groupProbes,
+  probeStats,
+  sortProbeGroups,
 } from './selectionMeta'
 
 const useStyles = makeStyles({
@@ -31,6 +37,7 @@ const useStyles = makeStyles({
     flexDirection: 'column',
     gap: tokens.spacingVerticalS,
     minWidth: 0,
+    minHeight: 0,
     margin: 0,
     padding: `${tokens.spacingVerticalL} ${tokens.spacingHorizontalL}`,
     backgroundColor: tokens.colorNeutralBackground1,
@@ -67,84 +74,10 @@ const useStyles = makeStyles({
   },
 })
 
-type SortDirection = 'ascending' | 'descending'
-
-interface SortState {
-  key: string
-  direction: SortDirection
-}
-
-/** 节点名、服务商、地址等文本列按中文习惯比较，数字后缀按数值排序（香港-2 在 香港-10 之前）。 */
-const COLLATOR = new Intl.Collator('zh-Hans-CN', { numeric: true, sensitivity: 'base' })
-
-/** 结果说明列的排序权重：最终使用排最前，被排除排最后。 */
-const OUTCOME_RANK: Record<string, number> = {
-  chosen: 0,
-  available: 1,
-  timeout: 2,
-  untested: 3,
-  excluded: 4,
-}
-
-/** 文本列的排序取值。 */
-function textValue(probe: SelectionProbe, key: string): string {
-  switch (key) {
-    case 'node':
-      return probe.nodeName ?? ''
-    case 'provider':
-      return probe.providerName ?? ''
-    case 'address':
-      return probe.address ?? ''
-    default:
-      return ''
-  }
-}
-
-/** 数值列的排序取值：中位数，或某一轮的延迟；没有有效延迟时返回 null。 */
-function numberValue(probe: SelectionProbe, key: string): number | null {
-  if (key === 'median') {
-    return getProbeMedian(probe)
-  }
-  const match = /^round:(\d+)$/.exec(key)
-  if (!match) {
-    return null
-  }
-  const value = probe.latenciesMs?.[Number(match[1])]
-  return value !== undefined && value >= 0 ? value : null
-}
-
-/**
- * 候选节点排序比较：数值升序即延迟从低到高。
- * 空文本与无有效延迟（超时、未测试、被排除）的节点无论升降序都排在最后。
- */
-function compareProbes(first: SelectionProbe, second: SelectionProbe, sort: SortState): number {
-  const direction = sort.direction === 'ascending' ? 1 : -1
-
-  if (sort.key === 'outcome') {
-    const firstRank = OUTCOME_RANK[getProbeOutcome(first)] ?? 5
-    const secondRank = OUTCOME_RANK[getProbeOutcome(second)] ?? 5
-    return firstRank === secondRank ? 0 : (firstRank - secondRank) * direction
-  }
-
-  if (sort.key === 'node' || sort.key === 'provider' || sort.key === 'address') {
-    const firstText = textValue(first, sort.key)
-    const secondText = textValue(second, sort.key)
-    if (!firstText || !secondText) {
-      return firstText === secondText ? 0 : firstText ? -1 : 1
-    }
-    return COLLATOR.compare(firstText, secondText) * direction
-  }
-
-  const firstValue = numberValue(first, sort.key)
-  const secondValue = numberValue(second, sort.key)
-  if (firstValue === null || secondValue === null) {
-    return firstValue === secondValue ? 0 : firstValue === null ? 1 : -1
-  }
-  return (firstValue - secondValue) * direction
-}
-
 interface SelectionProbeTableProps {
   record: SelectionRecord
+  probing?: boolean
+  live?: boolean
 }
 
 /**
@@ -155,60 +88,101 @@ interface SelectionProbeTableProps {
  * 这样同一批候选里的节点（例如香港-4 与香港-5）可以直接对比延迟。
  * 点击任意表头可按该列排序，再次点击切换升序/降序。
  */
-export function SelectionProbeTable({ record }: SelectionProbeTableProps) {
+export function SelectionProbeTable({ record, probing = false, live = false }: SelectionProbeTableProps) {
   const classes = useStyles()
   const [sort, setSort] = useState<SortState | null>(null)
   const rounds = getRoundCount(record)
-  const totalCount = record.probes.length
-  const testedCount = record.probes.filter(
-    (probe) => (probe.latenciesMs?.length ?? 0) > 0,
-  ).length
-  const excludedCount = record.probes.filter((probe) => Boolean(probe.excluded)).length
-  const ruleName = record.ruleName?.trim() ?? ''
-  const ruleBound = Boolean(record.ruleId || ruleName)
-
-  // 未排序时保持后端返回的原始顺序（按账户与节点 ID 排序）。
-  const probes = useMemo(() => {
-    if (!sort) {
-      return record.probes
-    }
-    return [...record.probes].sort((first, second) => compareProbes(first, second, sort))
-  }, [record.probes, sort])
+  const panel = useRef<HTMLElement>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    if (!panel.current) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width))
+    observer.observe(panel.current)
+    return () => observer.disconnect()
+  }, [])
+  // 根据实际面板宽度和轮数切换布局，弹窗和分栏页面不能只判断视口宽度。
+  const compact = width < Math.max(800, 630 + rounds * 105)
+  const probed = record.strategy !== 'random' && rounds > 0
+  const random = record.strategy === 'random'
+  const [showExcluded, setShowExcluded] = useState(false)
+  const groups = useMemo(() => groupProbes(record.probes), [record.probes])
+  const { total: totalCount, tested: testedCount, excluded: excludedCount } = probeStats(groups)
+  const effectiveSort = sort ?? defaultProbeSort(random)
+  const ordered = useMemo(() => sortProbeGroups(groups, sort, random), [groups, sort, random])
 
   const toggleSort = (key: string) => {
-    setSort((current) =>
-      current?.key === key
+    setSort(
+      effectiveSort?.key === key
         ? {
             key,
-            direction: current.direction === 'ascending' ? 'descending' : 'ascending',
+            direction: effectiveSort.direction === 'ascending' ? 'descending' : 'ascending',
           }
         : { key, direction: 'ascending' },
     )
   }
 
+  const renderGroup = (group: ProbeGroup) => (
+    <GroupedProbe key={group.key} group={group} compact={compact}
+      rounds={rounds} probed={probed} random={random} probing={probing} />
+  )
+  const visible = ordered.slice(0, totalCount - excludedCount).map(renderGroup)
+  const excluded = showExcluded && ordered.slice(totalCount - excludedCount).map(renderGroup)
+  const disclosure = excludedCount > 0 && (
+    <button className="probe-excluded-toggle" type="button" aria-expanded={showExcluded}
+      onClick={() => setShowExcluded(!showExcluded)}>
+      {showExcluded ? <ChevronUpRegular /> : <ChevronDownRegular />}
+      {showExcluded ? '收起' : '展开'}已排除节点（{excludedCount}）
+    </button>
+  )
+
   return (
-    <section className={classes.panel} aria-label="候选节点测试结果">
+    <section ref={panel} className={classes.panel} aria-label="候选节点测试结果">
       <div className={classes.heading}>
         <Text as="h3" size={400} weight="semibold">
-          候选节点延迟
+          {probed ? (record.speedProbe === 'ping' ? 'Ping 延迟' : 'TCPing 延迟') : '候选节点'}
         </Text>
         <span className={classes.headingBadges}>
           <Badge appearance="tint" color="brand">
-            {totalCount} 个候选
+            {totalCount} 个节点
           </Badge>
-          <Badge appearance="outline" color="informative">
-            {rounds} 轮测试
-          </Badge>
-          <Badge appearance="outline" color="success">
-            测通 {testedCount}
-          </Badge>
+          {probed ? (
+            <>
+              <Badge appearance="outline" color="informative">
+                {rounds} 轮测试
+              </Badge>
+              <Badge appearance="outline" color="success">
+                测通 {testedCount}
+              </Badge>
+            </>
+          ) : (
+            <Badge appearance="outline" color="informative">
+              随机排序
+            </Badge>
+          )}
           {excludedCount > 0 ? (
             <Badge appearance="outline" color="danger">
               排除 {excludedCount}
             </Badge>
           ) : null}
         </span>
-        {sort ? (
+        {compact && totalCount > 1 ? (
+          <div className="probe-sort">
+            <Select size="small" aria-label="节点排序" value={effectiveSort?.key ?? ''}
+              onChange={(_, data) => setSort(data.value ? { key: data.value, direction: 'ascending' } : null)}>
+              {!probed && <option value="">默认顺序</option>}
+              {probed && <option value="median">中位数</option>}
+              {probed && Array.from({ length: rounds }, (_, i) => (
+                <option key={i} value={`round:${i}`}>第 {i + 1} 轮</option>
+              ))}
+              <option value="node">节点名称</option>
+              <option value="provider">服务商账户</option>
+              <option value="address">地址</option>
+              <option value="outcome">结果</option>
+            </Select>
+            {effectiveSort && <Button size="small" appearance="subtle" onClick={() => toggleSort(effectiveSort.key)}
+              icon={<ArrowSortRegular />}>{effectiveSort.direction === 'ascending' ? '升序' : '降序'}</Button>}
+          </div>
+        ) : sort ? (
           <Button
             size="small"
             appearance="subtle"
@@ -220,11 +194,10 @@ export function SelectionProbeTable({ record }: SelectionProbeTableProps) {
         ) : null}
       </div>
 
-      <Text size={100} className={classes.note}>
-        {ruleBound
-          ? `展示规则「${ruleName || '未命名规则'}」选中的 ${totalCount} 个候选节点，包含不符合隧道要求、探测失败或创建失败的节点。`
-          : `该记录未绑定候选规则，候选来自全部账户的可用节点；下面列出本次一起参与测试的全部 ${totalCount} 个节点。`}
-      </Text>
+      {!live && <Text size={100} className={classes.note}>
+        {random ? '随机选择不执行延迟探测。' : '默认按中位数从低到高排列。'}
+        同一节点的账户可展开查看，全部账户被排除的节点收在列表末尾。
+      </Text>}
 
       {totalCount === 0 ? (
         <Text size={200} className={classes.note}>
@@ -234,56 +207,66 @@ export function SelectionProbeTable({ record }: SelectionProbeTableProps) {
         <div
           className="selections-table-wrap"
           role="region"
-          aria-label="候选节点延迟表格"
+          aria-label="候选节点延迟"
           tabIndex={0}
         >
-          <table className="selections-table">
-            <caption>候选节点在各轮测试中的延迟与最终选择结果，点击表头可按该列排序</caption>
+          {compact ? (
+            <ul className="probe-list">
+              {visible}
+              {disclosure && <li>{disclosure}</li>}
+              {excluded}
+            </ul>
+          ) : <table className="selections-table">
+            <caption>
+              {probed
+                ? '候选节点在各轮测试中的延迟与最终选择结果，点击表头可按该列排序'
+                : '随机选择结果的候选节点与最终使用情况，点击表头可按该列排序'}
+            </caption>
             <thead>
               <tr>
-                <SortableHeader label="节点" sortKey="node" sort={sort} onSort={toggleSort} />
+                <SortableHeader label="节点" sortKey="node" sort={effectiveSort} onSort={toggleSort} />
                 <SortableHeader
                   label="服务商"
                   sortKey="provider"
-                  sort={sort}
+                  sort={effectiveSort}
                   onSort={toggleSort}
                 />
-                <SortableHeader label="地址" sortKey="address" sort={sort} onSort={toggleSort} />
-                {Array.from({ length: rounds }, (_, index) => (
-                  <SortableHeader
-                    key={index}
-                    label={getRoundHeader(index)}
-                    sortKey={`round:${index}`}
-                    numeric
-                    sort={sort}
-                    onSort={toggleSort}
-                  />
-                ))}
-                <SortableHeader
-                  label="中位数"
-                  sortKey="median"
-                  numeric
-                  sort={sort}
-                  onSort={toggleSort}
-                />
+                <SortableHeader label="地址" sortKey="address" sort={effectiveSort} onSort={toggleSort} />
+                {probed ? (
+                  <>
+                    {Array.from({ length: rounds }, (_, index) => (
+                      <SortableHeader
+                        key={index}
+                        label={getRoundHeader(index)}
+                        sortKey={`round:${index}`}
+                        numeric
+                        sort={effectiveSort}
+                        onSort={toggleSort}
+                      />
+                    ))}
+                    <SortableHeader
+                      label="中位数"
+                      sortKey="median"
+                      numeric
+                      sort={effectiveSort}
+                      onSort={toggleSort}
+                    />
+                  </>
+                ) : null}
                 <SortableHeader
                   label="结果说明"
                   sortKey="outcome"
-                  sort={sort}
+                  sort={effectiveSort}
                   onSort={toggleSort}
                 />
               </tr>
             </thead>
             <tbody>
-              {probes.map((probe) => (
-                <ProbeRow
-                  key={`${probe.providerId}:${probe.nodeId}`}
-                  probe={probe}
-                  rounds={rounds}
-                />
-              ))}
+              {visible}
+              {disclosure && <tr><td className="probe-excluded-cell" colSpan={probed ? rounds + 5 : 4}>{disclosure}</td></tr>}
+              {excluded}
             </tbody>
-          </table>
+          </table>}
         </div>
       )}
     </section>
@@ -332,15 +315,75 @@ function SortableHeader({
 }
 
 interface ProbeRowProps {
+  accountToggle?: ReactNode
+  child?: boolean
+  probing: boolean
   probe: SelectionProbe
   rounds: number
+  probed: boolean
+  random: boolean
 }
 
-function ProbeRow({ probe, rounds }: ProbeRowProps) {
-  const outcome = getProbeOutcome(probe)
+function GroupedProbe({ group, compact, ...props }: Omit<ProbeRowProps, 'probe'> & { group: ProbeGroup; compact: boolean }) {
+  const [expanded, setExpanded] = useState(false)
+  const Row = compact ? ProbeListItem : ProbeRow
+  const { accounts, summary, excludedAccounts } = group
+  const multiple = accounts.length > 1
+  const accountToggle = multiple && (
+    <button type="button" className="probe-accounts-toggle" aria-expanded={expanded}
+      aria-label={`${expanded ? '收起' : '展开'} ${summary.providerName} ${summary.nodeName} 的 ${accounts.length} 个账户`}
+      onClick={() => setExpanded(!expanded)}>
+      {expanded ? <ChevronUpRegular /> : <ChevronDownRegular />}
+      {accounts.length} 个账户
+      {excludedAccounts > 0 && excludedAccounts < accounts.length ? ` · 已排除 ${excludedAccounts}` : ''}
+    </button>
+  )
+  return <>
+    <Row {...props} probe={summary} accountToggle={accountToggle} />
+    {multiple && expanded && accounts.map((item) => (
+      <Row key={item.providerId} {...props} probe={item} child />
+    ))}
+  </>
+}
+
+function ProbeListItem({ probe, rounds, probed, random, probing, accountToggle, child }: ProbeRowProps) {
+  const values = probe.latenciesMs ?? []
+  const pending = probing && !probe.excluded && Boolean(probe.address) && values.length < rounds
+  return (
+    <li className="probe-item" data-chosen={probe.chosen} data-account={child}>
+      <div className="probe-item-meta">
+        <div className="probe-item-name">
+          <strong>{child ? probe.providerName : probe.nodeName}</strong>
+          {!child && probe.premium && <Badge appearance="tint" color="brand" size="small">高级</Badge>}
+          {accountToggle}
+        </div>
+        <span>{child ? '服务商账户' : probe.providerName}{probe.address && <> · <code>{probe.address}</code></>}</span>
+      </div>
+      <div className="probe-item-result">
+        {probed && values.some((ms) => ms >= 0) && <span>中位数 <strong>{formatProbeMedian(probe)}</strong></span>}
+        {pending ? <Badge appearance="outline" color="brand">探测中</Badge>
+          : <ProbeOutcomeCell probe={probe} random={random} />}
+      </div>
+      {probed && (pending || values.length > 0) && (
+        <div className="probe-rounds">
+          {Array.from({ length: rounds }, (_, i) => (
+            <span key={i} data-failed={values[i] < 0}>
+              <span>第 {i + 1} 轮</span>
+              {pending && values.length === i ? '探测中' : formatLatency(values[i])}
+            </span>
+          ))}
+        </div>
+      )}
+    </li>
+  )
+}
+
+function ProbeRow({ probe, rounds, probed, random, probing, accountToggle, child }: ProbeRowProps) {
+  const outcome = getProbeOutcome(probe, random)
   const chosen = outcome === 'chosen'
   const excluded = outcome === 'excluded'
   const latencies = probe.latenciesMs ?? []
+  const pending = probing && !excluded && Boolean(probe.address) && latencies.length < rounds
   const rowClass = [
     'selections-probe-row',
     chosen ? 'is-chosen' : '',
@@ -350,37 +393,42 @@ function ProbeRow({ probe, rounds }: ProbeRowProps) {
     .join(' ')
 
   return (
-    <tr className={rowClass}>
+    <tr className={rowClass} data-account={child}>
       <th scope="row" className="selections-probe-node">
         <span className="selections-probe-node-name">
           {chosen ? (
             <CheckmarkCircleRegular aria-hidden="true" className="selections-probe-chosen-icon" />
           ) : null}
-          {probe.nodeName}
+          {child ? '账户明细' : probe.nodeName}
+          {!child && probe.premium && <Badge appearance="tint" color="brand" size="small">高级</Badge>}
         </span>
       </th>
-      <td>{probe.providerName}</td>
+      <td>{probe.providerName}{accountToggle}</td>
       <td className="selections-mono">{probe.address ?? '—'}</td>
-      {Array.from({ length: rounds }, (_, index) => {
-        const value = latencies[index]
-        const failed = value !== undefined && value < 0
-        return (
-          <td key={index} className={failed ? 'selections-num is-timeout' : 'selections-num'}>
-            {formatLatency(value)}
-          </td>
-        )
-      })}
-      <td className="selections-num selections-median">{formatProbeMedian(probe)}</td>
+      {probed ? (
+        <>
+          {Array.from({ length: rounds }, (_, index) => {
+            const value = latencies[index]
+            const failed = value !== undefined && value < 0
+            return (
+              <td key={index} className={failed ? 'selections-num is-timeout' : 'selections-num'}>
+                {pending && index === latencies.length ? '探测中' : formatLatency(value)}
+              </td>
+            )
+          })}
+          <td className="selections-num selections-median">{formatProbeMedian(probe)}</td>
+        </>
+      ) : null}
       <td className="selections-outcome">
-        <ProbeOutcomeCell probe={probe} />
+        {pending ? <Badge appearance="outline" color="brand">探测中</Badge> : <ProbeOutcomeCell probe={probe} random={random} />}
       </td>
     </tr>
   )
 }
 
-function ProbeOutcomeCell({ probe }: { probe: SelectionProbe }) {
+function ProbeOutcomeCell({ probe, random }: { probe: SelectionProbe; random: boolean }) {
   const classes = useStyles()
-  const outcome = getProbeOutcome(probe)
+  const outcome = getProbeOutcome(probe, random)
 
   if (outcome === 'chosen') {
     return (

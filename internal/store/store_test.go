@@ -28,10 +28,28 @@ func seedProvider(t *testing.T, data *Store, id string) {
 	}
 }
 
-func TestLegacyRuleScheduleMigration(t *testing.T) {
+func TestLegacyRulesRefactorMigration(t *testing.T) {
 	data, path := openTestStore(t)
-	legacy := model.Rule{ID: "legacy", Name: "旧规则", IntervalHours: 5}
+	seedProvider(t, data, "a")
+	oldRule, err := data.CreateRule(model.CreateRuleRequest{
+		Name: "旧规则", Cron: "0 0 * * * *", Strategy: model.RuleStrategySpeed,
+		Nodes: []model.RuleNode{{ProviderID: "a", NodeID: "1", NodeName: "node"}},
+	})
+	if err != nil {
+		t.Fatalf("创建旧规则失败: %v", err)
+	}
+	oldTunnel, err := data.CreateTunnel(model.CreateTunnelRequest{
+		Name: "old", Protocol: "tcp", RuleID: oldRule.ID, LocalIP: "127.0.0.1", LocalPort: 8080,
+	})
+	if err != nil {
+		t.Fatalf("创建旧隧道失败: %v", err)
+	}
+	legacy := model.Rule{ID: "legacy", Name: "不可兼容规则", Strategy: "availability", Cron: "@every 5h"}
 	if err := data.save("rule", legacy.ID, legacy, nil); err != nil {
+		t.Fatal(err)
+	}
+	data.settings.RulesVersion = 0
+	if err := data.saveSettings(data.settings, data.serverChanKey); err != nil {
 		t.Fatal(err)
 	}
 	if err := data.Close(); err != nil {
@@ -41,13 +59,47 @@ func TestLegacyRuleScheduleMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
-	rule, ok := reopened.RuleByID(legacy.ID)
-	if !ok || rule.Cron != "@every 5h" || rule.IntervalHours != 0 {
-		t.Fatalf("unexpected migrated rule: %+v", rule)
+	if len(reopened.Rules()) != 0 {
+		t.Fatalf("旧版规则应全部清理，实际 %+v", reopened.Rules())
 	}
-	if rule.PingCount != model.DefaultRulePingCount {
-		t.Fatalf("legacy rule ping count = %d, want %d", rule.PingCount, model.DefaultRulePingCount)
+	unbound, ok := reopened.TunnelByID(oldTunnel.ID)
+	if !ok {
+		t.Fatal("清理旧规则时不应删除隧道")
+	}
+	if unbound.RuleID != "" || unbound.RuleName != "" {
+		t.Fatalf("旧规则清理后隧道仍绑定规则: %+v", unbound)
+	}
+	if reopened.settings.RulesVersion != rulesRefactorVersion {
+		t.Fatalf("rulesVersion = %d, want %d", reopened.settings.RulesVersion, rulesRefactorVersion)
+	}
+
+	newRule, err := reopened.CreateRule(model.CreateRuleRequest{
+		Name: "新规则", Cron: "@every 30s", Strategy: model.RuleStrategyRandom,
+		Nodes: []model.RuleNode{{ProviderID: "a", NodeID: "1", NodeName: "node"}},
+	})
+	if err != nil {
+		t.Fatalf("迁移后创建新规则失败: %v", err)
+	}
+	newTunnel, err := reopened.CreateTunnel(model.CreateTunnelRequest{
+		Name: "new", Protocol: "tcp", RuleID: newRule.ID, LocalIP: "127.0.0.1", LocalPort: 8081,
+	})
+	if err != nil {
+		t.Fatalf("迁移后创建绑定新规则的隧道失败: %v", err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	again, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	if stored, ok := again.RuleByID(newRule.ID); !ok || stored.Strategy != model.RuleStrategyRandom {
+		t.Fatalf("一次性迁移不应清理新建规则: %+v", stored)
+	}
+	if bound, ok := again.TunnelByID(newTunnel.ID); !ok || bound.RuleID != newRule.ID {
+		t.Fatalf("一次性迁移不应解除新规则绑定: %+v", bound)
 	}
 }
 
@@ -65,16 +117,22 @@ func TestRulePingCountValidationAndUpdate(t *testing.T) {
 	if created.PingCount != 5 {
 		t.Fatalf("ping count = %d, want 5", created.PingCount)
 	}
+	if created.SpeedProbe != model.RuleSpeedProbeTCPing {
+		t.Fatalf("默认速度检测方式 = %q, want tcping", created.SpeedProbe)
+	}
 	updated, err := data.UpdateRule(created.ID, model.CreateRuleRequest{
 		Name: "ping", Cron: "0 0 * * * *", Strategy: model.RuleStrategySpeed,
-		PingCount: 8,
-		Nodes:     []model.RuleNode{{ProviderID: "a", NodeID: "1", NodeName: "node"}},
+		SpeedProbe: model.RuleSpeedProbePing, PingCount: 8,
+		Nodes: []model.RuleNode{{ProviderID: "a", NodeID: "1", NodeName: "node"}},
 	})
 	if err != nil {
 		t.Fatalf("修改 Ping 次数失败: %v", err)
 	}
 	if updated.PingCount != 8 {
 		t.Fatalf("updated ping count = %d, want 8", updated.PingCount)
+	}
+	if updated.SpeedProbe != model.RuleSpeedProbePing {
+		t.Fatalf("updated speed probe = %q, want ping", updated.SpeedProbe)
 	}
 	for _, invalid := range []int{-1, model.MaxRulePingCount + 1} {
 		if _, err := data.CreateRule(model.CreateRuleRequest{
@@ -84,6 +142,13 @@ func TestRulePingCountValidationAndUpdate(t *testing.T) {
 		}); err == nil {
 			t.Fatalf("Ping 次数 %d 应校验失败", invalid)
 		}
+	}
+	if _, err := data.CreateRule(model.CreateRuleRequest{
+		Name: "bad-probe", Cron: "0 0 * * * *", Strategy: model.RuleStrategySpeed,
+		SpeedProbe: "icmp",
+		Nodes:      []model.RuleNode{{ProviderID: "a", NodeID: "1", NodeName: "node"}},
+	}); err == nil {
+		t.Fatal("不支持的速度检测方式应校验失败")
 	}
 }
 
@@ -122,7 +187,7 @@ func TestDeleteProviderCleansReferences(t *testing.T) {
 	rule, err := data.CreateRule(model.CreateRuleRequest{
 		Name:     "regex",
 		Cron:     "0 0 * * * *",
-		Strategy: model.RuleStrategyAvailability,
+		Strategy: model.RuleStrategyRandom,
 		Nodes: []model.RuleNode{
 			{ProviderID: "a", NodeID: "1", NodeName: "hk-a"},
 			{ProviderID: "b", NodeID: "2", NodeName: "hk-b"},
@@ -490,5 +555,56 @@ func TestTunnelOptionsValidation(t *testing.T) {
 				t.Fatalf("选项 %+v 应校验失败", item.options)
 			}
 		})
+	}
+}
+
+func TestLegacyRuleDecodeDefaultsScheduleEnabled(t *testing.T) {
+	var decoded []model.Rule
+	legacyJSON := []byte(`{"id":"rul-old","name":"legacy","cron":"0 0 5 * * *","strategy":"speed","speedProbe":"tcping","pingCount":3,"nodes":[]}`)
+	if err := decodeRuleRecord(&decoded, legacyJSON); err != nil {
+		t.Fatalf("解码旧规则失败: %v", err)
+	}
+	if len(decoded) != 1 || !decoded[0].ScheduleEnabled || decoded[0].LivenessEnabled {
+		t.Fatalf("旧规则默认值不符合预期: %+v", decoded)
+	}
+
+	disabledJSON := []byte(`{"id":"rul-off","name":"off","scheduleEnabled":false,"cron":"0 0 5 * * *","livenessEnabled":true,"livenessCron":"@every 1m","strategy":"speed","speedProbe":"tcping","pingCount":3,"nodes":[]}`)
+	if err := decodeRuleRecord(&decoded, disabledJSON); err != nil {
+		t.Fatalf("解码显式关闭定时触发规则失败: %v", err)
+	}
+	if decoded[1].ScheduleEnabled || !decoded[1].LivenessEnabled || decoded[1].LivenessCron != "@every 1m" {
+		t.Fatalf("显式字段不应被默认值覆盖: %+v", decoded[1])
+	}
+}
+
+func TestRuleTriggerValidation(t *testing.T) {
+	data, _ := openTestStore(t)
+	if _, err := data.UpsertProvider(model.Provider{ID: "acc", Name: "Account"}); err != nil {
+		t.Fatal(err)
+	}
+	disabled := false
+	enabled := true
+	rule, err := data.CreateRule(model.CreateRuleRequest{
+		Name:            "liveness-only",
+		ScheduleEnabled: &disabled,
+		LivenessEnabled: &enabled,
+		Strategy:        model.RuleStrategySpeed,
+		Nodes:           []model.RuleNode{{ProviderID: "acc", NodeID: "n1", NodeName: "Node1"}},
+	})
+	if err != nil {
+		t.Fatalf("创建仅存活检测规则失败: %v", err)
+	}
+	if rule.ScheduleEnabled || !rule.LivenessEnabled || rule.LivenessCron != model.DefaultLivenessCheckCron {
+		t.Fatalf("规则触发字段 = %+v", rule)
+	}
+	if _, err := data.CreateRule(model.CreateRuleRequest{
+		Name:            "too-fast",
+		ScheduleEnabled: &disabled,
+		LivenessEnabled: &enabled,
+		LivenessCron:    "@every 10s",
+		Strategy:        model.RuleStrategySpeed,
+		Nodes:           []model.RuleNode{{ProviderID: "acc", NodeID: "n1", NodeName: "Node1"}},
+	}); err == nil {
+		t.Fatal("低于 30 秒的存活检测间隔应校验失败")
 	}
 }
