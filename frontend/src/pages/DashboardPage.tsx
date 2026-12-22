@@ -43,14 +43,14 @@ const loadTrafficOverview = () => api.providers.trafficOverview(TRAFFIC_OVERVIEW
 
 interface DashboardPageProps {
   active: boolean
-  onOpenProviders: () => void
-  onOpenTunnels: () => void
+  onOpenProviders?: () => void
+  onOpenTunnels?: () => void
 }
 
 /** 仪表盘：汇总各服务商账户的流量趋势、隧道连接数与用户实时速率。 */
 export function DashboardPage({ active, onOpenProviders, onOpenTunnels }: DashboardPageProps) {
   const classes = useStyles()
-  const accounts = useRemoteData(api.providers.list)
+  const accounts = useRemoteData(api.options.providers)
   const overview = useRemoteData(loadTrafficOverview)
   const [liveRefreshKey, setLiveRefreshKey] = useState(0)
   const list = accounts.data ?? []
@@ -86,7 +86,7 @@ export function DashboardPage({ active, onOpenProviders, onOpenTunnels }: Dashbo
           description="添加服务商账户后，这里会显示今日流量和最近 7 天的流量趋势。"
           action={
             <div className={classes.emptyActions}>
-              <Button appearance="primary" onClick={onOpenProviders}>去添加账户</Button>
+              {onOpenProviders && <Button appearance="primary" onClick={onOpenProviders}>去添加账户</Button>}
               <Button appearance="secondary" onClick={refresh}>刷新</Button>
             </div>
           }

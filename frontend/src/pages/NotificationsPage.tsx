@@ -165,7 +165,7 @@ export function NotificationsPage({ active }: NotificationsPageProps) {
       await api.notifications.test(channel.id)
       setNotice(channel.id, {
         intent: 'success',
-        text: '测试推送已发送，请在 Server 酱中查看。',
+        text: '测试推送已提交，请在对应渠道查看。',
       })
     } catch (failure) {
       setNotice(channel.id, {
@@ -211,7 +211,7 @@ export function NotificationsPage({ active }: NotificationsPageProps) {
     <section className={classes.page}>
       <PageHeader
         title="推送渠道"
-        description="管理 Server 酱、PushPlus 等推送渠道，订阅隧道启动成功与节点优选结果的通知。"
+        description="管理 Server 酱 Max、PushPlus 等推送渠道，订阅隧道启动成功与节点优选结果的通知。"
         actions={
           <Button
             appearance="primary"
@@ -250,7 +250,7 @@ export function NotificationsPage({ active }: NotificationsPageProps) {
         <EmptyState
           icon={<AlertRegular aria-hidden="true" />}
           title="还没有推送渠道"
-          description="添加 Server 酱或 PushPlus 渠道后，隧道启动成功和节点优选结果会推送到微信，方便及时确认节点切换情况。"
+          description="添加 Server 酱 Max或 PushPlus 渠道后，隧道启动成功和节点优选结果会推送到手机，方便及时确认节点切换情况。"
           action={
             <Button
               appearance="primary"

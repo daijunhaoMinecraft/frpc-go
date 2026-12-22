@@ -8,16 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
+	"unicode/utf8"
 )
 
 var (
-	maxKey = regexp.MustCompile(`^scx-([1-9][0-9]{0,19})-(.+)$`)
-	sc3Key = regexp.MustCompile(`^sctp([0-9]{1,20})t(.+)$`)
+	maxKey = regexp.MustCompile(`^scx-([1-9][0-9]{0,19})-[A-Za-z0-9]{24}$`)
 	client = &http.Client{
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
@@ -25,76 +23,60 @@ var (
 )
 
 func ValidateSendKey(key string) error {
-	_, err := resolveURL(key)
-	return err
+	if !maxKey.MatchString(strings.TrimSpace(key)) {
+		return errors.New("请替换为 Server 酱 Max SendKey，格式为 scx-数字UID-24位字母或数字")
+	}
+	return nil
 }
 
-func resolveURL(key string) (string, error) {
-	key = strings.TrimSpace(key)
-	if key == "" || len(key) > 2048 || strings.ContainsFunc(key, func(r rune) bool {
-		return unicode.IsSpace(r) || unicode.IsControl(r)
-	}) {
-		return "", errors.New("请输入有效的 Server 酱 SendKey")
-	}
-	path := url.PathEscape(key) + ".send"
-	switch {
-	case strings.HasPrefix(key, "scx-"):
-		match := maxKey.FindStringSubmatch(key)
-		if match == nil {
-			return "", errors.New("Server 酱 Max 的 SendKey 格式应为 scx-UID-Token")
-		}
-		return "https://" + match[1] + ".max.ft07.com/" + path, nil
-	case strings.HasPrefix(key, "sctp"):
-		match := sc3Key.FindStringSubmatch(key)
-		if match == nil {
-			return "", errors.New("Server 酱³ 的 SendKey 格式应为 sctpUIDtToken")
-		}
-		return "https://" + match[1] + ".push.ft07.com/send/" + path, nil
-	default:
-		return "https://sctapi.ftqq.com/" + path, nil
-	}
-}
-
-// SendServerChan 通过 Server 酱发送一条消息，按 SendKey 前缀选择 Turbo/³/Max 接口。
+// https://doc.max.ft07.com/api/send.md
 func SendServerChan(ctx context.Context, key, title, description string) error {
-	endpoint, err := resolveURL(key)
-	if err != nil {
+	key = strings.TrimSpace(key)
+	if err := ValidateSendKey(key); err != nil {
 		return err
 	}
+	endpoint := "https://" + maxKey.FindStringSubmatch(key)[1] + ".max.ft07.com/v1/send"
 	title = strings.Join(strings.Fields(title), " ")
+	if title == "" {
+		title = "frpc-go 通知"
+	}
+	if utf8.RuneCountInString(title) > 100 {
+		title = string([]rune(title)[:100])
+	}
+	if len(description) > 32<<10 {
+		description = strings.ToValidUTF8(description[:32<<10], "")
+	}
 	data, err := json.Marshal(map[string]string{"title": title, "desp": description})
 	if err != nil {
 		return err
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(data))
 	if err != nil {
-		return errors.New("无法构建 Server 酱请求")
+		return errors.New("无法构建 Server 酱 Max 请求")
 	}
+	request.Header.Set("Authorization", "Bearer "+key)
 	request.Header.Set("Content-Type", "application/json;charset=utf-8")
 	response, err := client.Do(request)
 	if err != nil {
-		return errors.New("无法连接 Server 酱")
+		return errors.New("无法连接 Server 酱 Max")
 	}
 	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return fmt.Errorf("Server 酱返回 HTTP %d", response.StatusCode)
-	}
-	const limit = 64 << 10
-	body, err := io.ReadAll(io.LimitReader(response.Body, limit+1))
-	if err != nil || len(body) > limit {
-		return errors.New("无法读取 Server 酱响应")
+	switch response.StatusCode {
+	case http.StatusOK:
+	case 401, 403:
+		return errors.New("Server 酱 Max 拒绝密钥，请核对 SendKey 和账户状态")
+	case 429:
+		return errors.New("Server 酱 Max 超出推送频率或额度限制，请稍后重试")
+	default:
+		return fmt.Errorf("Server 酱 Max 返回 HTTP %d", response.StatusCode)
 	}
 	var result struct {
-		Code  *int `json:"code"`
-		Errno *int `json:"errno"`
+		PushID    string `json:"pushid"`
+		MessageID string `json:"message_id"`
 	}
-	if err := json.Unmarshal(body, &result); err != nil || result.Code == nil && result.Errno == nil {
-		return errors.New("Server 酱返回了无法识别的结果")
-	}
-	for _, code := range []*int{result.Code, result.Errno} {
-		if code != nil && *code != 0 {
-			return fmt.Errorf("Server 酱拒绝推送（错误码 %d）", *code)
-		}
+	body, err := io.ReadAll(io.LimitReader(response.Body, 65537))
+	if err != nil || len(body) > 65536 || json.Unmarshal(body, &result) != nil || result.PushID == "" || result.PushID != result.MessageID {
+		return errors.New("Server 酱 Max 未返回有效的推送确认")
 	}
 	return nil
 }

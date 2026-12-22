@@ -213,10 +213,15 @@ export function ChannelCard({
         }
       />
 
+      {channel.needsMigration && (
+        <MessageBar intent="warning">
+          <MessageBarBody>旧版 SendKey 已停用。请替换为 Server 酱 Max 的 scx- 密钥，再启用此渠道。</MessageBarBody>
+        </MessageBar>
+      )}
       <div className={classes.enableRow}>
         <Switch
           checked={channel.enabled}
-          disabled={busy}
+          disabled={busy || !channel.configured}
           label="启用此渠道"
           onChange={(_event, data) => onToggleEnabled(data.checked)}
         />

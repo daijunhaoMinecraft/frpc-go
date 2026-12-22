@@ -234,14 +234,16 @@ export function AddChannelDialog({ kinds, onClose, onSaved }: AddChannelDialogPr
                 label={kindInfo.secretLabel}
                 required
                 validationMessage={errors.sendKey}
-                hint="在对应推送服务的控制台获取，保存后不会回显。"
+                hint={kind === 'serverchan'
+                  ? <a href="https://max.ft07.com/" target="_blank" rel="noreferrer">前往 Server 酱 Max 获取 SendKey</a>
+                  : '在推送服务控制台获取，保存后不会回显。'}
               >
                 <Input
                   type="password"
                   autoComplete="new-password"
                   value={sendKey}
                   placeholder={
-                    kind === 'serverchan' ? 'SCT...' : 'PushPlus Token'
+                    kind === 'serverchan' ? 'scx-数字UID-24位字母或数字' : 'PushPlus Token'
                   }
                   disabled={submitting}
                   onChange={(_event, data) => {

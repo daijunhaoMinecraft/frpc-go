@@ -2,8 +2,54 @@
 
 ## [Unreleased]
 
-- 控制台可从 GitHub 检查正式版，默认弹窗确认，也可启用后台自动更新。支持已有 GitHub 加速源、SHA-256 校验、旧版备份和重启。
-- 控制台改用黑白细线图标。中英文 README 新增深浅色横幅、隧道创建演示和按功能分组的截图。
+## [0.2.0]
+
+现在可以为每位使用者分配独立的控制台账户，按模块授权，在后台查看登录失败记录，并直接从控制台更新 frpc-go。
+
+### 从 v0.1.0 升级
+
+1. 退出程序，备份 `data/` 和自定义数据目录。完整解压新版本，保留原有数据，同时替换主程序、`VERSION` 和 `frontend/dist`。
+2. 在终端启动新版，打开控制台，使用终端显示的**初始化码**创建第一位管理员。原有隧道和服务商账户会保留。
+3. 使用旧版 Server 酱的用户，请在「推送渠道」替换为 [Max SendKey](https://max.ft07.com/)，测试成功后重新启用渠道。旧密钥已暂停推送。
+
+### 登录与账户权限
+
+登录时输入用户名、密码和 5 位图形验证码。验证码 2 分钟内有效，仅可提交一次，点击图片即可换一张。
+
+![登录控制台并输入图形验证码](https://raw.githubusercontent.com/daijunhaoMinecraft/frpc-go/v0.2.0/.github/assets/readme/screenshots/login.png)
+
+管理员可从 12 个功能模块中为普通账户分配权限。下图中的监控账户只能访问「仪表盘」和「服务状态」。授权包含该模块内所有共享资源的查看和操作权限。修改权限或禁用账户后，该账户原有会话立即失效。
+
+![为监控账户分配仪表盘和服务状态权限](https://raw.githubusercontent.com/daijunhaoMinecraft/frpc-go/v0.2.0/.github/assets/readme/screenshots/permissions.png)
+
+### 登录风控与本机维护
+
+同一 IP 在 **5 分钟内累计失败 5 次**后，系统暂停该 IP 的登录请求 **15 分钟**。管理员可在「控制台账户 → 登录风控」查看近 7 天各 IP 的最近失败记录，按封禁状态筛选并手动解封。系统按直连 IP 计数，使用反向代理时多个用户可能共用同一地址。
+
+![查看登录失败记录、自动解封时间和立即解封按钮](https://raw.githubusercontent.com/daijunhaoMinecraft/frpc-go/v0.2.0/.github/assets/readme/screenshots/login-security.png)
+
+忘记密码或需要提前解封时，可在运行 frpc-go 的主机上执行以下命令。请将示例中的用户名和 IP 换成实际值。Windows 下将 `./frpc-go` 换成 `.\frpc-go.exe`。
+
+```sh
+./frpc-go user list
+./frpc-go user reset-password admin
+./frpc-go user delete monitor
+./frpc-go security list
+./frpc-go security unban 192.0.2.10
+```
+
+### 推送渠道
+
+Server 酱已升级到 Max v1。可分别为 Server 酱 Max 和 PushPlus 选择「启动成功」和「节点优选结果」通知，并在渠道卡片上测试推送。
+
+![Server 酱 Max 和 PushPlus 的事件订阅与测试推送](https://raw.githubusercontent.com/daijunhaoMinecraft/frpc-go/v0.2.0/.github/assets/readme/screenshots/notifications.png)
+
+### 在线更新与文档
+
+- 在「设置 → 控制台更新」检查 GitHub 正式版。默认弹窗确认，也可开启后台自动更新。安装前会校验 SHA-256 并备份旧版，重启时隧道会短暂中断。
+- 控制台采用黑白细线图标。中英文 README 新增深浅色横幅、隧道创建演示和按功能分组的截图。
+
+[下载与启动指南](https://github.com/daijunhaoMinecraft/frpc-go/blob/v0.2.0/README.md#下载与启动) · [查看 v0.1.0 到 v0.2.0 的全部变更](https://github.com/daijunhaoMinecraft/frpc-go/compare/v0.1.0...v0.2.0)
 
 ## [0.1.0]
 

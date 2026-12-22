@@ -17,7 +17,7 @@ import {
 import { DeleteRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../../api/client'
-import type { DnsRecord, FrpcDomain } from '../../api/types'
+import type { DnsRecord, DomainOption } from '../../api/types'
 
 const useStyles = makeStyles({
   content: {
@@ -42,7 +42,7 @@ const useStyles = makeStyles({
 })
 
 interface DeleteRecordDialogProps {
-  domain: FrpcDomain
+  domain: DomainOption
   record: DnsRecord
   onClose: () => void
   onDeleted: (record: DnsRecord) => void

@@ -311,8 +311,7 @@ const (
 
 // 当前支持的推送渠道类型。
 const (
-	// NotificationKindServerChan 支持 Server 酱 Turbo、Server 酱³ 与 Max，
-	// 按 SendKey 前缀自动选择对应接口。
+	// NotificationKindServerChan 使用 Server 酱 Max v1 接口，沿用原渠道标识。
 	NotificationKindServerChan = "serverchan"
 	// NotificationKindPushPlus 使用 PushPlus（推送加）的 token 推送到微信。
 	NotificationKindPushPlus = "pushplus"
@@ -329,11 +328,12 @@ type NotificationKindInfo struct {
 
 // NotificationChannel 是一个推送渠道。SendKey / Token 等密钥不出现在响应中。
 type NotificationChannel struct {
-	ID         string `json:"id"`
-	Kind       string `json:"kind"` // serverchan 或 pushplus
-	Name       string `json:"name"`
-	Enabled    bool   `json:"enabled"`
-	Configured bool   `json:"configured"`
+	ID             string `json:"id"`
+	Kind           string `json:"kind"` // serverchan 或 pushplus
+	Name           string `json:"name"`
+	Enabled        bool   `json:"enabled"`
+	Configured     bool   `json:"configured"`
+	NeedsMigration bool   `json:"needsMigration,omitempty"`
 	// Events 订阅的事件：tunnel_ready、node_selected。
 	Events    []string  `json:"events"`
 	CreatedAt time.Time `json:"createdAt"`

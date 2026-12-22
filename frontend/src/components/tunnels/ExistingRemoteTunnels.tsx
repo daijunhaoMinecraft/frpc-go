@@ -27,7 +27,7 @@ import {
 
 import { api, getErrorMessage } from '../../api/client'
 import type {
-  FrpProvider,
+  ProviderOption,
   ProcessStatus,
   RemoteTunnel,
 } from '../../api/types'
@@ -184,7 +184,7 @@ function remoteTunnelLabel(tunnel: RemoteTunnel) {
 }
 
 interface ExistingRemoteTunnelsProps {
-  providers: FrpProvider[]
+  providers: ProviderOption[]
   process: ProcessStatus | null
   active: boolean
   onProcessReload: () => void
@@ -257,7 +257,7 @@ function RemoteTunnelAccount({
   onProcessReload,
   onProcessUpdate,
 }: {
-  provider: FrpProvider
+  provider: ProviderOption
   kindName: string
   process: ProcessStatus | null
   active: boolean

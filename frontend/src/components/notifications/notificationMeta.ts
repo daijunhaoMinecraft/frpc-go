@@ -50,9 +50,9 @@ export interface ChannelNotice {
 export const FALLBACK_NOTIFICATION_KINDS: NotificationKindInfo[] = [
   {
     kind: 'serverchan',
-    name: 'Server 酱',
+    name: 'Server 酱 Max',
     secretLabel: 'SendKey',
-    description: '支持 Server 酱 Turbo、Server 酱³ 与 Max，按 SendKey 格式自动选择推送接口。',
+    description: '使用 Server 酱 Max 控制台的 scx- 开头的 SendKey，将消息推送到手机 App。',
   },
   {
     kind: 'pushplus',

@@ -17,7 +17,7 @@ import {
 import { DeleteRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../../api/client'
-import type { FrpcDomain, Tunnel } from '../../api/types'
+import type { FrpcDomain, TunnelOption } from '../../api/types'
 
 const useStyles = makeStyles({
   content: {
@@ -38,7 +38,7 @@ const useStyles = makeStyles({
 interface DeleteDomainDialogProps {
   domain: FrpcDomain
   /** 仍绑定该域名的本地隧道；存在时不允许删除。 */
-  tunnels: Tunnel[]
+  tunnels: TunnelOption[]
   onClose: () => void
   onDeleted: () => void
 }

@@ -8,25 +8,6 @@ import (
 	"frpc-go/internal/update"
 )
 
-// 开发环境允许项目默认的本机 Vite 页面，发布包使用同源 API。
-var updateOrigins = func() *http.CrossOriginProtection {
-	guard := http.NewCrossOriginProtection()
-	for _, origin := range []string{"http://localhost:5173", "http://127.0.0.1:5173", "http://[::1]:5173"} {
-		if err := guard.AddTrustedOrigin(origin); err != nil {
-			panic(err)
-		}
-	}
-	return guard
-}()
-
-func allowUpdateWrite(c *gin.Context) bool {
-	if updateOrigins.Check(c.Request) != nil {
-		abortError(c, http.StatusForbidden, "cross_origin", "请从控制台同源页面操作更新")
-		return false
-	}
-	return true
-}
-
 func RegisterUpdates(router *gin.Engine, service *update.Service) {
 	group := router.Group("/api/update", limitJSONBody(maxJSONBody))
 	group.GET("", func(c *gin.Context) {
@@ -41,14 +22,9 @@ func RegisterUpdates(router *gin.Engine, service *update.Service) {
 		c.JSON(http.StatusAccepted, service.Status())
 	}
 	group.POST("/check", func(c *gin.Context) {
-		if allowUpdateWrite(c) {
-			submit(c, "")
-		}
+		submit(c, "")
 	})
 	group.POST("/install", func(c *gin.Context) {
-		if !allowUpdateWrite(c) {
-			return
-		}
 		var req struct {
 			Version string `json:"version"`
 		}

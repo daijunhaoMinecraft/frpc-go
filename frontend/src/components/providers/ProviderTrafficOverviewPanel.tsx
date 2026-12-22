@@ -12,7 +12,7 @@ import {
 import { ArrowClockwiseRegular } from '@fluentui/react-icons'
 
 import type {
-  FrpProvider,
+  ProviderOption,
   ProviderTrafficOverview,
   ProviderTrafficOverviewAccount,
 } from '../../api/types'
@@ -102,7 +102,7 @@ const useStyles = makeStyles({
 })
 
 interface ProviderTrafficOverviewPanelProps {
-  accounts: FrpProvider[]
+  accounts: ProviderOption[]
   overview: ProviderTrafficOverview | null
   loading: boolean
   error: string | null

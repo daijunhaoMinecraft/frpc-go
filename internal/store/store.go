@@ -42,6 +42,11 @@ type NotFoundError struct {
 func (e *NotFoundError) Error() string { return e.Message }
 
 type Store struct {
+	userDataVersion   int64
+	nextRiskCleanup   time.Time
+	risk              map[string]LoginRisk
+	users             []consoleAccount
+	sessions          map[string]session
 	mu                sync.RWMutex
 	db                *sql.DB
 	providers         []model.Provider
@@ -67,6 +72,8 @@ var (
 
 func New() *Store {
 	return &Store{
+		risk:              make(map[string]LoginRisk),
+		sessions:          make(map[string]session),
 		settings:          savedSettings{Settings: model.Settings{PreferPremiumNodes: true}},
 		providers:         []model.Provider{},
 		credentials:       make(map[string][]byte),

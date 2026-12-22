@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Button, OverlayDrawer } from '@fluentui/react-components'
 import {
-  AlertRegular, AppsRegular, ArrowRoutingRegular, BranchRegular, ChartMultipleRegular,
+  SignOutRegular, PeopleRegular, AlertRegular, AppsRegular, ArrowRoutingRegular, BranchRegular, ChartMultipleRegular,
   CloudRegular, DesktopArrowDownRegular, DismissRegular, GlobeRegular, GlobeSearchRegular, NavigationRegular,
   HeartPulseRegular, SettingsRegular, TextBulletListSquareRegular,
 } from '@fluentui/react-icons'
@@ -20,13 +20,14 @@ const PAGES = {
   records: { label: '解析记录', icon: GlobeSearchRegular },
   notifications: { label: '推送渠道', icon: AlertRegular },
   logs: { label: '日志', icon: TextBulletListSquareRegular },
+  users: { label: '控制台账户', icon: PeopleRegular },
   settings: { label: '设置', icon: SettingsRegular },
 }
 
 const GROUPS = [
   { label: '工作区', pages: ['dashboard', 'tunnels', 'rules', 'status', 'selections'] },
   { label: '资源管理', pages: ['providers', 'frp', 'domains', 'records'] },
-  { label: '系统', pages: ['notifications', 'logs'] },
+  { label: '系统', pages: ['notifications', 'logs', 'users'] },
 ] as const
 
 function Brand() {
@@ -39,11 +40,14 @@ function Brand() {
 }
 
 interface SidebarProps {
+  username: string
+  allowed: AppView[]
+  onLogout: () => void
   active: AppView
   onNavigate: (key: AppView) => void
 }
 
-export function Sidebar({ active, onNavigate }: SidebarProps) {
+export function Sidebar({ active, onNavigate, username, allowed, onLogout }: SidebarProps) {
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -73,14 +77,19 @@ export function Sidebar({ active, onNavigate }: SidebarProps) {
   const navigation = (
     <nav className="app-nav" aria-label="主导航">
       <div className="app-nav-groups">
-        {GROUPS.map(({ label, pages }) => (
+        {GROUPS.filter(({ pages }) => pages.some((key) => allowed.includes(key))).map(({ label, pages }) => (
           <section key={label} aria-label={label}>
             <h2>{label}</h2>
-            {pages.map((page) => <div key={page}>{navItem(page)}</div>)}
+            {pages.filter((key) => allowed.includes(key)).map((page) => <div key={page}>{navItem(page)}</div>)}
           </section>
         ))}
       </div>
-      <div className="app-nav-footer">{navItem('settings')}</div>
+      <div className="app-nav-footer">
+        {allowed.includes('settings') && navItem('settings')}
+        <button type="button" className="app-nav-item" onClick={onLogout} aria-label="退出登录" title={`退出登录 · ${username}`}>
+          <SignOutRegular /><span className="logout-label">退出 · {username}</span>
+        </button>
+      </div>
     </nav>
   )
 

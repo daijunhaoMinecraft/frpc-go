@@ -6,7 +6,7 @@ import { shouldPrompt } from './updatePrompt'
 
 export type AppUpdate = ReturnType<typeof useAppUpdate>
 
-export function useAppUpdate() {
+export function useAppUpdate(enabled: boolean) {
   const [status, setStatus] = useState<AppUpdateStatus>()
   const [dismissed, setDismissed] = useState('')
   const [manual, setManual] = useState(false)
@@ -20,7 +20,7 @@ export function useAppUpdate() {
   const delay = offline ? 5000 : !status?.checkedAt || busy ? 1500 : 30000
 
   useEffect(() => {
-    if (pending) return
+    if (!enabled || pending) return
     let active = true
     let timer: number
     async function poll() {
@@ -42,7 +42,7 @@ export function useAppUpdate() {
     }
     void poll()
     return () => { active = false; window.clearTimeout(timer) }
-  }, [delay, pending])
+  }, [delay, pending, enabled])
 
   async function run(action: () => Promise<AppUpdateStatus>) {
     if (busy) return

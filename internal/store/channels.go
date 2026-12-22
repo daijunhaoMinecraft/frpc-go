@@ -46,6 +46,11 @@ func channelResponse(channel model.NotificationChannel, secret string) model.Not
 		channel.Kind = model.NotificationKindServerChan
 	}
 	channel.Configured = secret != ""
+	if channel.Kind == model.NotificationKindServerChan && secret != "" && notify.ValidateSendKey(secret) != nil {
+		channel.NeedsMigration = true
+		channel.Enabled = false
+		channel.Configured = false
+	}
 	channel.Events = append([]string{}, channel.Events...)
 	return channel
 }
@@ -81,6 +86,9 @@ func (s *Store) NotificationChannelSecret(id string) string {
 }
 
 func (s *Store) CreateNotificationChannel(req model.CreateNotificationChannelRequest) (model.NotificationChannel, error) {
+	return s.createChannel(req, false)
+}
+func (s *Store) createChannel(req model.CreateNotificationChannelRequest, legacy bool) (model.NotificationChannel, error) {
 	kind, err := notify.NormalizeKind(req.Kind)
 	if err != nil {
 		return model.NotificationChannel{}, &ValidationError{Message: err.Error()}
@@ -99,7 +107,7 @@ func (s *Store) CreateNotificationChannel(req model.CreateNotificationChannelReq
 	if sendKey == "" {
 		return model.NotificationChannel{}, &ValidationError{Message: secretLabel + " 为必填项"}
 	}
-	if err := notify.ValidateSecret(kind, sendKey); err != nil {
+	if err := notify.ValidateSecret(kind, sendKey); err != nil && !legacy {
 		return model.NotificationChannel{}, &ValidationError{Message: err.Error()}
 	}
 
@@ -154,6 +162,9 @@ func (s *Store) UpdateNotificationChannel(id string, req model.UpdateNotificatio
 		channel.Kind = model.NotificationKindServerChan
 	}
 	secret := s.channelSecrets[id]
+	if channelResponse(channel, secret).NeedsMigration {
+		channel.Enabled = false
+	}
 
 	if req.Name != nil {
 		name := strings.TrimSpace(*req.Name)
@@ -202,6 +213,9 @@ func (s *Store) UpdateNotificationChannel(id string, req model.UpdateNotificatio
 		}
 	}
 
+	if channel.Enabled && channelResponse(channel, secret).NeedsMigration {
+		return model.NotificationChannel{}, &ValidationError{Message: "请先替换 Server 酱 Max SendKey"}
+	}
 	if err := s.save("channel", channel.ID, channel, storedSecret); err != nil {
 		return model.NotificationChannel{}, err
 	}
@@ -246,13 +260,13 @@ func (s *Store) migrateLegacyNotificationChannel() error {
 		return nil
 	}
 
-	if _, err := s.CreateNotificationChannel(model.CreateNotificationChannelRequest{
+	if _, err := s.createChannel(model.CreateNotificationChannelRequest{
 		Kind:    model.NotificationKindServerChan,
-		Name:    "Server 酱",
+		Name:    "Server 酱 Max",
 		SendKey: key,
 		Enabled: &enabled,
 		Events:  []string{model.NotifyEventTunnelReady, model.NotifyEventNodeSelected},
-	}); err != nil {
+	}, true); err != nil {
 		return fmt.Errorf("迁移旧版推送设置失败: %w", err)
 	}
 

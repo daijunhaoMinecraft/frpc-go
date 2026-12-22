@@ -24,7 +24,7 @@ The orange outline marks each control. The walkthrough and screenshots use the C
 ## Download and run
 
 > [!WARNING]
-> **Use a trusted host.** The console has no login and allows cross-origin API requests. Keep port <code>8050</code> private. The database stores account, DNS and notification credentials without application-level encryption. Protect the database and its backups.
+> **Use a trusted host.** Use loopback or a trusted HTTPS connection. Keep port <code>8050</code> private. The database stores account, DNS and notification credentials without application-level encryption. Protect the database and its backups.
 
 Choose an archive from [GitHub Releases](https://github.com/daijunhaoMinecraft/frpc-go/releases/latest) that matches your operating system and processor. Each archive includes the server and web console. You do not need Go or Node.js to use a release. Provider clients are downloaded on demand.
 
@@ -46,6 +46,49 @@ All three integrations support `amd64` and `arm64` on these systems, plus Window
 3. Open <http://127.0.0.1:8050>. Closing the browser leaves tunnels running. Press `Ctrl+C` in the terminal to stop the server and its child processes.
 
 [First tunnel](#set-up-a-tunnel) · [HTTPS setup](#domains-and-dns) · [Upgrades](#configuration-and-upgrades) · [Troubleshooting](#troubleshooting)
+
+## Sign-in and permissions
+
+**First installation or upgrade from an earlier build** — Copy the setup code from the frpc-go terminal and create the first administrator. Use at least 10 characters and at most 72 bytes for the password. There is no default password. Existing tunnels and provider accounts are preserved.
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>Sign in</strong>
+      <p><a href=".github/assets/readme/screenshots/login.png"><img src=".github/assets/readme/screenshots/login.png" width="100%" alt="Console login"></a></p>
+      Enter your username, password and the five digits in the image. Each CAPTCHA lasts two minutes and can be submitted once. Click the image to refresh it. Sessions last 12 hours and end when the server restarts.
+    </td>
+    <td width="50%" valign="top">
+      <strong>Assign scopes</strong>
+      <p><a href=".github/assets/readme/screenshots/permissions.png"><img src=".github/assets/readme/screenshots/permissions.png" width="100%" alt="Assign Dashboard and Service status to a monitoring account"></a></p>
+      Administrators add or edit users under 控制台账户. This user can access only Dashboard and Service status. Editing an account revokes its sessions.
+    </td>
+  </tr>
+</table>
+
+Each scope grants access to view and operate all shared resources in that module. Only administrators can manage console users. Settings includes updates and restarts. Signing out leaves tunnels running.
+
+### Login protection
+
+Five failed attempts from the same IP within five minutes block new sign-ins for 15 minutes. Setup code, CAPTCHA and credential failures count toward the limit. Successful sign-in resets the count. Blocks survive restarts. Under **控制台账户 → 登录风控**, administrators can review the latest failure per IP for the past seven days and unblock addresses.
+
+![Login protection and manual unblocking](.github/assets/readme/screenshots/login-security.png)
+
+The server uses the direct peer IP. Users behind a reverse proxy may share an address. Existing sessions and tunnels continue during a block.
+
+### Local account maintenance
+
+Run from the application directory or point `FRPC_DB_PATH` to the existing database. Replace the sample names and IP below. On macOS and Linux use `./frpc-go` instead of `.\frpc-go.exe`.
+
+```powershell
+.\frpc-go.exe user list
+.\frpc-go.exe user reset-password admin
+.\frpc-go.exe user delete monitor
+.\frpc-go.exe security list
+.\frpc-go.exe security unban 192.0.2.10
+```
+
+Commands work while the service runs. Enter the new password twice at the hidden prompts. Confirm deletion by typing the username again. The last active administrator cannot be removed. Resetting or deleting an account revokes its sessions and preserves tunnels and provider configurations. Restrict access to the database file. See `--help` for scripting options.
 
 ## Set up a tunnel
 
@@ -223,7 +266,7 @@ Use [立即刷新](.github/assets/readme/screenshots/refresh.png) to check DNS o
     <td width="50%" valign="top">
       <strong>Notifications · 推送渠道</strong>
       <p><a href=".github/assets/readme/screenshots/notifications.png"><img src=".github/assets/readme/screenshots/notifications.png" width="100%" alt="Event subscriptions for two channels"></a></p>
-      Subscribe to startup and selection events via ServerChan or PushPlus. Send a test notification after saving.
+      Subscribe via ServerChan Max or PushPlus. For legacy ServerChan channels, replace the old key with a <a href="https://max.ft07.com/">Max SendKey</a> starting with scx-, test and re-enable.
     </td>
     <td width="50%" valign="top">
       <strong>Logs · 日志</strong>

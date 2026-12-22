@@ -7,7 +7,7 @@ import {
 import { ArrowShuffleRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../../api/client'
-import type { FrpProvider, FrpcDomain, FrpcRule, LocalPort, Tunnel, TunnelNodeMode, TunnelOptions, TunnelProtocol } from '../../api/types'
+import type { ProviderOption, DomainOption, RuleOption, LocalPort, Tunnel, TunnelNodeMode, TunnelOptions, TunnelProtocol } from '../../api/types'
 import { useRemoteData } from '../../hooks/useRemoteData'
 import { LiveSelection } from '../selections/LiveSelection'
 import { sakuraMuxProfileLabel, tunnelOptionBadges } from './tunnelOptions'
@@ -96,12 +96,12 @@ const useStyles = makeStyles({
 })
 
 interface AddTunnelDialogProps {
-  providers: FrpProvider[]
-  domains: FrpcDomain[]
-  rules: FrpcRule[] | null
+  providers: ProviderOption[]
+  domains: DomainOption[]
+  rules: RuleOption[] | null
   tunnel?: Tunnel
   onClose: () => void
-  onOpenRules: () => void
+  onOpenRules?: () => void
   onSaved: (tunnel: Tunnel) => void
 }
 
@@ -681,7 +681,7 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
                 ) : (
                   <MessageBar intent="warning">
                     <MessageBarBody>还没有调度规则。先设置调度规则，新建隧道时即可指定候选节点和检测时间。</MessageBarBody>
-                    <Button
+                    {onOpenRules && <Button
                       type="button"
                       size="small"
                       appearance="transparent"
@@ -689,7 +689,7 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
                       onClick={onOpenRules}
                     >
                       去设置调度规则
-                    </Button>
+                    </Button>}
                   </MessageBar>
                 )
               ) : null}
@@ -990,7 +990,7 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
   )
 }
 
-function subdomainForTunnel(tunnel: Tunnel | undefined, domains: FrpcDomain[]): string {
+function subdomainForTunnel(tunnel: Tunnel | undefined, domains: DomainOption[]): string {
   if (!tunnel?.hostname || !tunnel.domainId) return ''
   const domain = domains.find((item) => item.id === tunnel.domainId)
   if (!domain || tunnel.hostname === domain.name) return ''

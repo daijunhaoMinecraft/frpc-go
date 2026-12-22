@@ -49,6 +49,13 @@ func main() {
 		fmt.Println("frpc-go", version)
 		return
 	}
+	if len(os.Args) > 1 {
+		if err := runMaintenance(os.Args[1:], envOrDefault("FRPC_DB_PATH", defaultDBPath), os.Stdin, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	logger := log.New(os.Stdout, "", log.LstdFlags)
 
 	if os.Getenv(gin.EnvGinMode) == "" {

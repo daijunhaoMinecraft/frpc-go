@@ -14,7 +14,7 @@ import {
 import { DeleteRegular, SearchRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../api/client'
-import type { ProcessLogEntry, RemoteTunnel, Tunnel } from '../api/types'
+import type { ProcessLogEntry, RemoteOption, TunnelOption } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { useRemoteData } from '../hooks/useRemoteData'
 import { clearAppLogs, useAppLogs } from '../utils/appLog'
@@ -56,7 +56,7 @@ interface TunnelGroup {
 interface ExistingTunnelMeta {
   providerId: string
   providerName: string
-  tunnel: RemoteTunnel
+  tunnel: RemoteOption
 }
 
 interface LogStream {
@@ -79,7 +79,7 @@ function streamKeyFor(group: TunnelGroup) {
   return group.kind === 'general' ? 'general' : `tunnel:${group.tunnelName ?? ''}`
 }
 
-function buildGroups(tunnels: Tunnel[], existingTunnels: ExistingTunnelMeta[]): TunnelGroup[] {
+function buildGroups(tunnels: TunnelOption[], existingTunnels: ExistingTunnelMeta[]): TunnelGroup[] {
   const groups: TunnelGroup[] = [{
     key: GENERAL_KEY,
     kind: 'general',
@@ -210,7 +210,7 @@ function NavButton({ item, selected, onSelect }: { item: NavEntry; selected: boo
 
 export function LogsPage() {
   const { data: process } = useRemoteData(api.process.get, 2000)
-  const { data: tunnels } = useRemoteData(api.tunnels.list, 5000)
+  const { data: tunnels } = useRemoteData(api.options.tunnels, 5000)
   const [existingTunnels, setExistingTunnels] = useState<ExistingTunnelMeta[]>([])
   const [clearing, setClearing] = useState(false)
   const [clearError, setClearError] = useState<string | null>(null)
@@ -248,7 +248,7 @@ export function LogsPage() {
     let active = true
     let settled = false
     for (const id of missing) attempted.add(`${providerId}|${id}`)
-    void api.providers.tunnels(providerId)
+    void api.options.remote(providerId)
       .then((list) => {
         settled = true
         if (!active) return

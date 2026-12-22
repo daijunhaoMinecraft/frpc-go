@@ -24,7 +24,7 @@
 ## 下载与启动
 
 > [!WARNING]
-> **只在可信设备上运行。** 控制台没有登录鉴权，API 允许跨来源访问。请勿将管理端口 <code>8050</code> 映射到公网。SQLite 中的账户凭据、DNS 密钥和推送密钥未在应用层加密，请妥善保护数据库和备份。
+> **只在可信设备上运行。** 请使用本机或受信任的 HTTPS 连接。请勿将管理端口 <code>8050</code> 映射到公网。SQLite 中的账户凭据、DNS 密钥和推送密钥未在应用层加密，请妥善保护数据库和备份。
 
 从 [GitHub Releases](https://github.com/daijunhaoMinecraft/frpc-go/releases/latest) 选择与操作系统、CPU 对应的 `frpc-go-v版本-系统-架构` 压缩包。发布包带有网页和后端程序，无需安装 Go 或 Node.js。服务商的 frpc 客户端在首次启动隧道时按需下载。
 
@@ -46,6 +46,49 @@ Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三�
 3. 访问 <http://127.0.0.1:8050>。关闭网页后隧道继续运行，在终端按 `Ctrl+C` 可退出程序并停止子进程。
 
 [创建第一条隧道](#创建第一条隧道) · [绑定 HTTPS 域名](#域名与解析) · [备份与升级](#配置备份与排查) · [常见问题](#常见问题)
+
+## 登录与账户权限
+
+**首次安装或从旧版升级**　打开控制台，从运行 frpc-go 的终端复制初始化码，设置管理员用户名和密码。密码至少 10 个字符，最多 72 字节。没有预设密码。已有的隧道与服务商账户会保留。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>登录控制台</strong>
+      <p><a href=".github/assets/readme/screenshots/login.png"><img src=".github/assets/readme/screenshots/login.png" width="100%" alt="控制台登录页"></a></p>
+      输入用户名、密码和 5 位图形验证码。验证码两分钟内有效，仅可提交一次，点击图片即可更换。登录有效期为 12 小时，服务重启后需重新登录。
+    </td>
+    <td width="50%" valign="top">
+      <strong>分配作用域</strong>
+      <p><a href=".github/assets/readme/screenshots/permissions.png"><img src=".github/assets/readme/screenshots/permissions.png" width="100%" alt="给监控账户分配仪表盘和服务状态"></a></p>
+      管理员在「控制台账户」添加或编辑账户。图中仅允许访问仪表盘和服务状态。保存变更会让该用户重新登录。
+    </td>
+  </tr>
+</table>
+
+作用域按功能模块授权，包含查看和操作该模块的所有共享资源。只有管理员能管理控制台账户。「设置」包含更新和重启权限，请谨慎授权。退出登录不会停止隧道。
+
+### 登录风控
+
+同一 IP 在 5 分钟内累计失败 5 次后暂停登录 15 分钟。初始化码错误、验证码错误和账户验证失败都计入。登录成功会清空计数，重启不会提前解除封禁。管理员可在「控制台账户 → 登录风控」查看近 7 天各 IP 的最近失败记录，并手动解封。
+
+![登录风控与 IP 解封](.github/assets/readme/screenshots/login-security.png)
+
+统计的是直连 IP。通过反向代理访问时，多人可能共用同一地址。封禁不影响已登录的会话和正在运行的隧道。
+
+### 本机账户维护
+
+在程序所在目录打开终端，或将 `FRPC_DB_PATH` 指向已有数据库。下面是 Windows 示例，macOS 和 Linux 请将 `.\frpc-go.exe` 换成 `./frpc-go`。用户名与 IP 请换成实际值。
+
+```powershell
+.\frpc-go.exe user list
+.\frpc-go.exe user reset-password admin
+.\frpc-go.exe user delete monitor
+.\frpc-go.exe security list
+.\frpc-go.exe security unban 192.0.2.10
+```
+
+命令可在服务运行时使用。重置密码时按提示输入两次，不会回显。删除账户要再次输入用户名确认，不能删除最后一个启用的管理员。重置密码或删除账户会撤销该账户的会话，保留隧道和服务商配置。请限制数据库文件的读写权限。更多选项见 `--help`。
 
 ## 创建第一条隧道
 
@@ -223,7 +266,7 @@ Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三�
     <td width="50%" valign="top">
       <strong>推送渠道</strong>
       <p><a href=".github/assets/readme/screenshots/notifications.png"><img src=".github/assets/readme/screenshots/notifications.png" width="100%" alt="两个推送渠道的事件订阅"></a></p>
-      通过 Server 酱或 PushPlus 分别订阅启动成功和节点优选结果。保存后可发送测试推送。
+      通过 Server 酱 Max 或 PushPlus 订阅启动成功和节点优选结果。旧渠道请替换为 <a href="https://max.ft07.com/">Max SendKey</a>（scx- 开头），测试后重新启用。
     </td>
     <td width="50%" valign="top">
       <strong>日志</strong>

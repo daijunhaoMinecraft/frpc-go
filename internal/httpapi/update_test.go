@@ -13,6 +13,7 @@ func TestUpdateEndpoints(t *testing.T) {
 	data := store.New()
 	router := New(data, log.Default(), "", nil, nil, nil, nil)
 	RegisterUpdates(router, update.New("1.0.0", "", data.Settings, log.Default()))
+	server := adminServer(t, data, router)
 	for _, c := range []struct {
 		method, path, body, origin string
 		code                       int
@@ -29,7 +30,7 @@ func TestUpdateEndpoints(t *testing.T) {
 		req := httptest.NewRequest(c.method, "/api/"+c.path, strings.NewReader(c.body))
 		req.Header.Set("Origin", c.origin)
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		server.ServeHTTP(rec, req)
 		if rec.Code != c.code {
 			t.Fatalf("%s: %d %s", c.path, rec.Code, rec.Body.String())
 		}

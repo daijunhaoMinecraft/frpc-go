@@ -13,9 +13,9 @@ import (
 var notificationKinds = []model.NotificationKindInfo{
 	{
 		Kind:        model.NotificationKindServerChan,
-		Name:        "Server 酱",
+		Name:        "Server 酱 Max",
 		SecretLabel: "SendKey",
-		Description: "支持 Server 酱 Turbo、Server 酱³ 与 Max，按 SendKey 格式自动选择推送接口。",
+		Description: "使用 Server 酱 Max 控制台的 scx- 开头的 SendKey，将消息推送到手机 App。",
 	},
 	{
 		Kind:        model.NotificationKindPushPlus,
@@ -43,7 +43,7 @@ func KindInfo(kind string) (model.NotificationKindInfo, bool) {
 	return model.NotificationKindInfo{}, false
 }
 
-// NormalizeKind 规范化渠道类型。空值按 Server 酱处理，兼容旧版请求。
+// NormalizeKind 规范化渠道类型。空值按 Server 酱 Max处理，兼容旧版请求。
 func NormalizeKind(kind string) (string, error) {
 	kind = strings.ToLower(strings.TrimSpace(kind))
 	if kind == "" {

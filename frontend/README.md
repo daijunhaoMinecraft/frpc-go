@@ -14,7 +14,7 @@ VITE_API_BASE_URL=http://127.0.0.1:8050/api
 
 也可以只写后端根地址，例如 `http://127.0.0.1:8050`，前端会自动补上 `/api`。
 修改 `.env` 后需要重启 Vite 开发服务器；如果使用构建产物，需要重新执行
-`npm run build`。Go 已开启 CORS，方便从其他开发端口访问 API。
+`npm run build`。开发时使用本机 5173 端口，并让 Vite 和 Go 使用相同主机名。登录凭据由浏览器通过 HttpOnly Cookie 发送，首次创建管理员需要 Go 启动终端中的初始化码。
 
 ## 开发
 

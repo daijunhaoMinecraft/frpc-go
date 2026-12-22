@@ -1,45 +1,32 @@
 import { useCallback, useEffect, useState } from 'react'
-
 import type { AppView } from '../navigation'
 import { DEFAULT_VIEW, pathForView, viewFromPath } from '../navigation'
 
-interface AppNavigation {
-  view: AppView
-  navigate: (next: AppView) => void
-}
-
-/**
- * 把当前页面同步到地址栏：切换页面时 pushState，刷新或前进后退时按路径恢复。
- * 首屏的根路径或未知路径会规范化为默认页地址。
- */
-export function useAppNavigation(): AppNavigation {
-  const [view, setView] = useState<AppView>(
-    () => viewFromPath(window.location.pathname) ?? DEFAULT_VIEW,
-  )
+export function useAppNavigation(allowed: AppView[]) {
+  const fallback = allowed.includes(DEFAULT_VIEW) ? DEFAULT_VIEW : allowed[0]
+  const [requested, setView] = useState(() => viewFromPath(window.location.pathname))
+  const view = requested && allowed.includes(requested) ? requested : fallback
 
   useEffect(() => {
-    if (viewFromPath(window.location.pathname) === null) {
-      window.history.replaceState(null, '', pathForView(DEFAULT_VIEW))
+    const sync = () => {
+      const target = viewFromPath(window.location.pathname)
+      if (target && allowed.includes(target)) setView(target)
+      else {
+        window.history.replaceState(null, '', pathForView(fallback))
+        setView(fallback)
+      }
     }
-  }, [])
-
-  useEffect(() => {
-    const handlePopState = () => {
-      const next = viewFromPath(window.location.pathname)
-      if (next) setView(next)
-    }
-
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
+    sync()
+    window.addEventListener('popstate', sync)
+    return () => window.removeEventListener('popstate', sync)
+  }, [allowed, fallback])
 
   const navigate = useCallback((next: AppView) => {
+    if (!allowed.includes(next)) return
     const path = pathForView(next)
-    if (window.location.pathname !== path) {
-      window.history.pushState(null, '', path)
-    }
+    if (window.location.pathname !== path) window.history.pushState(null, '', path)
     setView(next)
-  }, [])
+  }, [allowed])
 
   return { view, navigate }
 }

@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 
 import { AppUpdateDialog } from './components/settings/AppUpdateDialog'
 import { useAppUpdate } from './hooks/useAppUpdate'
 import { Sidebar } from './components/Sidebar'
 import { useAppNavigation } from './hooks/useAppNavigation'
-import type { AppView } from './navigation'
+import { accessibleViews, type AppView } from './navigation'
+import type { ConsoleUser } from './api/types'
+import { UsersPage } from './pages/UsersPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { DnsRecordsPage } from './pages/DnsRecordsPage'
 import { DomainsPage } from './pages/DomainsPage'
@@ -19,9 +21,11 @@ import { SettingsPage } from './pages/SettingsPage'
 import { TunnelPage } from './pages/TunnelPage'
 import './styles/app-shell.css'
 
-function App() {
-  const update = useAppUpdate()
-  const { view, navigate } = useAppNavigation()
+function App({ user, onLogout }: { user: ConsoleUser; onLogout: () => void }) {
+  const allowed = useMemo(() => accessibleViews(user), [user])
+  const update = useAppUpdate(allowed.includes('settings'))
+  const { view, navigate } = useAppNavigation(allowed)
+  const link = (key: AppView) => allowed.includes(key) ? () => navigate(key) : undefined
   // 已访问过的页面保持挂载，切换导航时只隐藏，回到页面时保留滚动位置、表单和已加载数据。
   const [mountedViews, setMountedViews] = useState<ReadonlySet<AppView>>(
     () => new Set<AppView>([view]),
@@ -32,12 +36,12 @@ function App() {
   }
 
   const isActive = (key: AppView) => view === key
-  const isMounted = (key: AppView) => mountedViews.has(key)
+  const isMounted = (key: AppView) => allowed.includes(key) && mountedViews.has(key)
 
   return (
     <div className="app-shell">
       <AppUpdateDialog update={update} />
-      <Sidebar active={view} onNavigate={navigate} />
+      <Sidebar active={view} onNavigate={navigate} allowed={allowed} username={user.username} onLogout={onLogout} />
 
       <div className="app-main">
         <main className="app-content">
@@ -45,8 +49,8 @@ function App() {
             <div className="app-page" hidden={!isActive('dashboard')}>
               <DashboardPage
                 active={isActive('dashboard')}
-                onOpenProviders={() => navigate('providers')}
-                onOpenTunnels={() => navigate('tunnels')}
+                onOpenProviders={link('providers')}
+                onOpenTunnels={link('tunnels')}
               />
             </div>
           )}
@@ -54,9 +58,9 @@ function App() {
             <div className="app-page" hidden={!isActive('tunnels')}>
               <TunnelPage
                 active={isActive('tunnels')}
-                onOpenLogs={() => navigate('logs')}
-                onOpenProviders={() => navigate('providers')}
-                onOpenRules={() => navigate('rules')}
+                onOpenLogs={link('logs')}
+                onOpenProviders={link('providers')}
+                onOpenRules={link('rules')}
               />
             </div>
           )}
@@ -74,7 +78,7 @@ function App() {
             <div className="app-page" hidden={!isActive('status')}>
               <ServiceStatusPage
                 active={isActive('status')}
-                onOpenTunnels={() => navigate('tunnels')}
+                onOpenTunnels={link('tunnels')}
               />
             </div>
           )}
@@ -97,7 +101,7 @@ function App() {
             <div className="app-page" hidden={!isActive('records')}>
               <DnsRecordsPage
                 active={isActive('records')}
-                onOpenDomains={() => navigate('domains')}
+                onOpenDomains={link('domains')}
               />
             </div>
           )}
@@ -110,6 +114,9 @@ function App() {
             <div className="app-page" hidden={!isActive('logs')}>
               <LogsPage />
             </div>
+          )}
+          {isActive('users') && user.admin && (
+            <div className="app-page"><UsersPage current={user} /></div>
           )}
           {isMounted('settings') && (
             <div className="app-page" hidden={!isActive('settings')}>

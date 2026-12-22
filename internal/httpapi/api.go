@@ -30,15 +30,21 @@ const maxJSONBody = 1 << 20
 
 // New 创建 Gin 引擎，挂载与具体 frp 服务商无关的 REST API，并托管 frontend/dist。
 func New(data *store.Store, logger *log.Logger, distDir string, providers *provider.Manager, ruleService *rules.Service, tunnelService *tunnels.Service, telemetryService *telemetry.Service) *gin.Engine {
+	return newRouter(data, logger, distDir, providers, ruleService, tunnelService, telemetryService, newLoginGate())
+}
+
+func newRouter(data *store.Store, logger *log.Logger, distDir string, providers *provider.Manager, ruleService *rules.Service, tunnelService *tunnels.Service, telemetryService *telemetry.Service, gate *loginGate) *gin.Engine {
 	gin.EnableJsonDecoderDisallowUnknownFields()
 
 	router := gin.New()
-	router.Use(gin.Logger(), gin.Recovery(), corsMiddleware(), securityHeaders())
+	router.Use(gin.Logger(), gin.Recovery(), securityHeaders(), originGuard(), authorize(data))
 	router.HandleMethodNotAllowed = true
 
 	api := &API{store: data, logger: logger, distDir: distDir, providers: providers, rules: ruleService, tunnels: tunnelService, telemetry: telemetryService}
 	group := router.Group("/api")
 	group.Use(limitJSONBody(maxJSONBody))
+	api.registerAccounts(group, gate)
+	api.registerOptions(group)
 	{
 		group.GET("/health", api.health)
 		group.GET("/system", api.getSystem)
@@ -249,7 +255,8 @@ func (a *API) updateSettings(c *gin.Context) {
 		abortError(c, http.StatusBadRequest, "invalid_json", "请求体必须是合法的 JSON，且不能包含未知字段")
 		return
 	}
-	if (req.AutoUpdate != nil || req.GitHubDownloadMode != nil || req.GitHubDownloadSource != nil) && !allowUpdateWrite(c) {
+	if (req.ServerChanEnabled != nil || req.ServerChanSendKey != nil) && !c.MustGet("user").(store.User).Allows("notifications") {
+		abortError(c, 403, "forbidden", "当前账户没有推送渠道权限")
 		return
 	}
 	settings, err := a.store.UpdateSettings(req)
@@ -263,10 +270,10 @@ func (a *API) updateSettings(c *gin.Context) {
 func (a *API) testNotification(c *gin.Context) {
 	key, _ := a.store.ServerChan()
 	if key == "" {
-		abortError(c, http.StatusBadRequest, "validation_error", "请先保存 Server 酱 SendKey")
+		abortError(c, http.StatusBadRequest, "validation_error", "请先保存 Server 酱 Max SendKey")
 		return
 	}
-	if err := notify.Send(c.Request.Context(), model.NotificationKindServerChan, key, "frpc-go 推送测试", "Server 酱推送已接通。"); err != nil {
+	if err := notify.Send(c.Request.Context(), model.NotificationKindServerChan, key, "frpc-go 推送测试", "Server 酱 Max 推送已接通。"); err != nil {
 		abortError(c, http.StatusBadGateway, "upstream_error", err.Error())
 		return
 	}
@@ -1007,6 +1014,13 @@ func (a *API) getTunnelDetail(c *gin.Context) {
 		a.respondStoreError(c, err)
 		return
 	}
+	user := c.MustGet("user").(store.User)
+	if !user.Allows("selections") {
+		detail.Selections = []model.SelectionSummary{}
+	}
+	if !user.Allows("providers") && !user.Allows("dashboard") {
+		detail.Traffic = tunnels.TunnelTraffic{Error: "当前账户没有流量查看权限"}
+	}
 	c.JSON(http.StatusOK, detail)
 }
 
@@ -1317,25 +1331,8 @@ func isAPIPath(requestPath string) bool {
 func securityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.Header("X-Content-Type-Options", "nosniff")
+		c.Header("X-Frame-Options", "DENY")
 		c.Header("Referrer-Policy", "same-origin")
-		c.Next()
-	}
-}
-
-// corsMiddleware 允许测试阶段前端从其他来源（例如 Vite 开发端口）访问 API。
-// 当前不使用 Cookie / Authorization 凭据，因此允许任意来源不会携带认证信息。
-func corsMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		c.Header("Access-Control-Allow-Origin", "*")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-		c.Header("Access-Control-Allow-Headers", "Content-Type, Accept")
-		c.Header("Access-Control-Max-Age", "86400")
-
-		if c.Request.Method == http.MethodOptions {
-			c.AbortWithStatus(http.StatusNoContent)
-			return
-		}
-
 		c.Next()
 	}
 }

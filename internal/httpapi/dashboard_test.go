@@ -28,7 +28,7 @@ func TestDashboardLiveEndpoint(t *testing.T) {
 	}
 	logger := log.New(io.Discard, "", 0)
 	manager := provider.NewManager(data)
-	server := New(
+	server := adminServer(t, data, New(
 		data,
 		logger,
 		"",
@@ -36,7 +36,7 @@ func TestDashboardLiveEndpoint(t *testing.T) {
 		rules.New(data, manager, logger),
 		tunnels.New(data, manager, logger),
 		telemetry.New(data, manager),
-	)
+	))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/dashboard/live", nil)
 	response := httptest.NewRecorder()

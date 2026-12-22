@@ -10,6 +10,7 @@ export type NavKey =
   | 'records'
   | 'notifications'
   | 'logs'
+  | 'users'
 
 export type AppView = NavKey | 'settings'
 
@@ -28,7 +29,14 @@ export const VIEW_PATHS: Record<AppView, string> = {
   records: '/records',
   notifications: '/notifications',
   logs: '/logs',
+  users: '/users',
   settings: '/settings',
+}
+
+export function accessibleViews(user: { admin: boolean; scopes: string[] }): AppView[] {
+  return (Object.keys(VIEW_PATHS) as AppView[]).filter(
+    key => user.admin || (key !== 'users' && user.scopes.includes(key)),
+  )
 }
 
 const VIEW_BY_PATH = new Map<string, AppView>(

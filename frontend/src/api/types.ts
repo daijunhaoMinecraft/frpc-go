@@ -2,6 +2,52 @@ export type ProviderKind = string
 
 export type ProviderStatus = 'online' | 'offline'
 
+// 跨作用域选择器只获取业务需要的引用字段。
+export type ProviderOption = Pick<FrpProvider, 'id' | 'name' | 'kind' | 'accountName'>
+export type DomainOption = Pick<FrpcDomain, 'id' | 'name' | 'autoSwitch' | 'dnsProxied' | 'provider'>
+export type TunnelOption = Pick<Tunnel, 'id' | 'name' | 'domainId' | 'providerName' | 'nodeName' | 'remoteId' | 'remoteName'>
+export type RemoteOption = Pick<RemoteTunnel, 'id' | 'name' | 'displayName' | 'node'>
+export interface RuleOption {
+  id: string
+  name: string
+  nodes: Pick<RuleNode, 'providerId' | 'providerKind'>[]
+  nodeSelector?: Pick<RuleNodeSelector, 'providerIds' | 'providerId'>
+}
+
+export interface LoginCaptcha {
+  id: string
+  image: string
+  expiresIn: number
+}
+
+export interface LoginRisk {
+  ip: string
+  reason: string
+  lastFailure: string
+  failures: number
+  blockedUntil: string
+  releasedAt: string
+}
+
+export interface LoginSecurity {
+  limit: number
+  windowMinutes: number
+  blockMinutes: number
+  now: string
+  records: LoginRisk[]
+}
+
+export interface ConsoleUser {
+  id: string
+  username: string
+  admin: boolean
+  disabled: boolean
+  scopes: string[]
+}
+
+export type UserInput = Omit<ConsoleUser, 'id'> & { password?: string }
+export interface Session { setup?: boolean; user?: ConsoleUser }
+
 export interface FrpProvider {
   id: string
   name: string
@@ -765,7 +811,7 @@ export interface ServiceStatus {
 /** 推送渠道订阅的事件。 */
 export type NotificationEvent = 'tunnel_ready' | 'node_selected'
 
-/** 推送渠道类型：Server 酱（Turbo/³/Max）或 PushPlus 推送加。 */
+/** 推送渠道类型：Server 酱 Max或 PushPlus 推送加。 */
 export type NotificationKind = 'serverchan' | 'pushplus'
 
 /** 渠道类型描述，由 GET /api/notification-kinds 返回。 */
@@ -784,6 +830,7 @@ export interface NotificationChannel {
   name: string
   enabled: boolean
   configured: boolean
+  needsMigration?: boolean
   events: NotificationEvent[]
   createdAt: string
 }

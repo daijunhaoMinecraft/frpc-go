@@ -7,7 +7,7 @@ import {
 import { DismissRegular } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../../api/client'
-import type { DnsRecord, FrpcDomain } from '../../api/types'
+import type { DnsRecord, DomainOption } from '../../api/types'
 import { DNSProviderMark } from './DNSProviderPicker'
 import { dnsProviders } from './dnsProviders'
 
@@ -22,7 +22,7 @@ function relativeRecordName(recordName: string, domainName: string): string {
 }
 
 interface RecordDialogProps {
-  domain: FrpcDomain
+  domain: DomainOption
   record?: DnsRecord
   onClose: () => void
   onSaved: (record: DnsRecord) => void

@@ -8,7 +8,7 @@ import {
 } from '@fluentui/react-icons'
 
 import { api } from '../api/client'
-import type { DnsRecord, FrpcDomain } from '../api/types'
+import type { DnsRecord, DomainOption } from '../api/types'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
 import { DeleteRecordDialog } from '../components/domains/DeleteRecordDialog'
@@ -20,9 +20,9 @@ import '../styles/domains.css'
 import '../styles/records.css'
 
 type DialogState =
-  | { kind: 'add'; domain: FrpcDomain }
-  | { kind: 'edit'; domain: FrpcDomain; record: DnsRecord }
-  | { kind: 'delete'; domain: FrpcDomain; record: DnsRecord }
+  | { kind: 'add'; domain: DomainOption }
+  | { kind: 'edit'; domain: DomainOption; record: DnsRecord }
+  | { kind: 'delete'; domain: DomainOption; record: DnsRecord }
 
 function DomainRecordsSection({
   domain,
@@ -32,12 +32,12 @@ function DomainRecordsSection({
   onEdit,
   onDelete,
 }: {
-  domain: FrpcDomain
+  domain: DomainOption
   active: boolean
   refreshKey: number
-  onAdd: (domain: FrpcDomain) => void
-  onEdit: (domain: FrpcDomain, record: DnsRecord) => void
-  onDelete: (domain: FrpcDomain, record: DnsRecord) => void
+  onAdd: (domain: DomainOption) => void
+  onEdit: (domain: DomainOption, record: DnsRecord) => void
+  onDelete: (domain: DomainOption, record: DnsRecord) => void
 }) {
   const loadRecords = useCallback(() => api.domains.records(domain.id), [domain.id])
   const { data, error, loading, reload } = useRemoteData(loadRecords)
@@ -176,9 +176,9 @@ export function DnsRecordsPage({
   onOpenDomains,
 }: {
   active: boolean
-  onOpenDomains: () => void
+  onOpenDomains?: () => void
 }) {
-  const domains = useRemoteData(api.domains.list)
+  const domains = useRemoteData(api.options.domains)
   const [dialog, setDialog] = useState<DialogState>()
   const [refreshKey, setRefreshKey] = useState(0)
   const [notice, setNotice] = useState('')
@@ -223,9 +223,9 @@ export function DnsRecordsPage({
         description="自动同步解析由本软件隧道维护并置顶，不能在此删除；请在隧道管理中停止或删除对应隧道。"
         actions={
           <>
-            <Button appearance="subtle" icon={<GlobeRegular />} onClick={onOpenDomains}>
+            {onOpenDomains && <Button appearance="subtle" icon={<GlobeRegular />} onClick={onOpenDomains}>
               域名管理
-            </Button>
+            </Button>}
             {list.length > 0 && (
               <Button
                 appearance="secondary"
@@ -261,7 +261,7 @@ export function DnsRecordsPage({
           title="还没有托管域名"
           description="先在域名管理中添加 DNS 服务商和域名，即可查看和管理解析记录。"
           action={
-            <Button icon={<GlobeRegular />} onClick={onOpenDomains}>
+            onOpenDomains && <Button icon={<GlobeRegular />} onClick={onOpenDomains}>
               前往域名管理
             </Button>
           }

@@ -46,7 +46,7 @@ func TestServiceStatusEndpoint(t *testing.T) {
 	}
 	logger := log.New(io.Discard, "", 0)
 	manager := provider.NewManager(data)
-	server := New(
+	server := adminServer(t, data, New(
 		data,
 		logger,
 		"",
@@ -54,7 +54,7 @@ func TestServiceStatusEndpoint(t *testing.T) {
 		rules.New(data, manager, logger),
 		tunnels.New(data, manager, logger),
 		telemetry.New(data, manager),
-	)
+	))
 
 	request := httptest.NewRequest(http.MethodGet, "/api/service-status", nil)
 	response := httptest.NewRecorder()

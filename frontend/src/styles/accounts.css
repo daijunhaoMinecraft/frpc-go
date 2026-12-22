@@ -1,0 +1,73 @@
+.session-screen {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--colorNeutralBackground2);
+}
+
+.sign-in, .user-row {
+  background: var(--colorNeutralBackground1);
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 16px;
+}
+
+.sign-in {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 400px);
+  min-width: 0;
+  padding: clamp(22px, 5vw, 36px);
+  box-shadow: var(--shadow8);
+}
+
+.sign-in h1 { font-size: 24px; line-height: 1.35; margin: 0; }
+.account-brand { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 500; }
+.logout-label { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.users-page, .user-editor { display: grid; gap: 16px; }
+.user-editor { padding: 4px 2px; grid-template-columns: minmax(0, 1fr); }
+.user-row, .user-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.user-row { gap: 16px; padding: 20px; }
+.user-info { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.user-info strong { font-size: 16px; }
+.user-info > span, .user-scopes p { display: block; margin: 6px 0 0; color: var(--colorNeutralForeground2); }
+.user-scopes { min-width: 0; border: 1px solid var(--colorNeutralStroke2); border-radius: 10px; margin: 0; padding: 8px 12px 14px; }
+.user-scopes legend { font-weight: 600; }
+.user-scopes > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); margin-top: 10px; }
+.user-surface form, .user-surface .fui-DialogBody { min-height: 0; max-height: calc(100dvh - 84px); }
+.user-surface.fui-DialogSurface { display: grid; max-height: calc(100dvh - 32px); grid-template-rows: minmax(0, 1fr); }
+@media (max-width: 600px) {
+  .user-surface.fui-DialogSurface { width: calc(100vw - 24px); padding: 16px; }
+  .user-surface .fui-DialogActions { flex-direction: row; }
+  .user-surface .fui-DialogActions button { flex: 1; min-width: 0; }
+}
+
+.login-challenge {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 43%);
+  gap: 6px 12px;
+  align-items: end;
+}
+.login-challenge .fui-Field { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.login-challenge .fui-Input, .login-challenge input { width: 100%; min-width: 0; }
+.login-challenge .fui-Input { height: 44px; }
+.login-challenge input { font-size: 16px; }
+.login-challenge small { grid-column: 1 / -1; font-size: 12px; color: var(--colorNeutralForeground3); }
+.captcha-image {
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  background: #fff;
+  color: #333;
+  border-radius: 6px;
+  border: 1px solid var(--colorNeutralStroke1);
+  padding: 2px;
+}
+.captcha-image img { width: 100%; display: block; }
+.risk-panel { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.risk-heading, .risk-heading h2 { display: flex; gap: 8px; align-items: center; }
+.risk-heading { justify-content: space-between; flex-wrap: wrap; }
+.risk-heading h2 { font-size: 18px; margin: 0; }
+.risk-panel p { color: var(--colorNeutralForeground2); margin: 0; line-height: 1.65; }
+.risk-empty { padding: 48px 12px; text-align: center; }

@@ -43,6 +43,10 @@ func Open(path string) (*Store, error) {
 	db.SetMaxIdleConns(1)
 	s := New()
 	s.db = db
+	if _, err := db.Exec("PRAGMA busy_timeout=3000"); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := s.load(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -78,6 +82,13 @@ func (s *Store) load() error {
 			return err
 		}
 		switch kind {
+		case "user":
+			var user User
+			err = json.Unmarshal(payload, &user)
+			if err == nil && (user.ID != id || len(secret) == 0) {
+				return fmt.Errorf("控制台账户记录异常: %s", id)
+			}
+			s.users = append(s.users, consoleAccount{User: user, hash: secret})
 		case "provider":
 			err = decodeRecord(&s.providers, payload)
 			s.credentials[id] = secret

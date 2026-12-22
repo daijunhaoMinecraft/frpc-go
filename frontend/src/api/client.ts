@@ -1,5 +1,7 @@
 import type {
   AppUpdateStatus,
+  Session, ConsoleUser, UserInput, LoginCaptcha, LoginSecurity,
+  ProviderOption, DomainOption, RuleOption, TunnelOption, RemoteOption,
   ClientRelease,
   ClientRuntime,
   DomainZone,
@@ -56,7 +58,10 @@ function resolveApiBase(): string {
     return '/api'
   }
 
-  const normalized = value.replace(/\/+$/, '')
+  // 本机开发服务器与 API 使用同一主机名，以便携带 Strict Cookie。
+  const normalized = value.replace(/^http:\/\/(localhost|127\.0\.0\.1)(?=:|\/|$)/, (match) =>
+    ['localhost', '127.0.0.1'].includes(window.location.hostname) ? `http://${window.location.hostname}` : match,
+  ).replace(/\/+$/, '')
   return normalized.endsWith('/api') ? normalized : `${normalized}/api`
 }
 
@@ -74,8 +79,11 @@ export class ApiRequestError extends Error {
   readonly status: number
   readonly code: string
 
-  constructor(message: string, status: number, code: string) {
+  readonly retryAfter: number
+
+  constructor(message: string, status: number, code: string, retryAfter = 0) {
     super(message)
+    this.retryAfter = retryAfter
     this.name = 'ApiRequestError'
     this.status = status
     this.code = code
@@ -101,6 +109,7 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
+      credentials: 'include',
       headers: {
         Accept: 'application/json',
         ...init?.headers,
@@ -130,7 +139,8 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
       // 非 JSON 错误响应沿用通用提示。
     }
 
-    throw new ApiRequestError(message, response.status, code)
+    if (code === 'login_required') window.dispatchEvent(new Event('session-expired'))
+    throw new ApiRequestError(message, response.status, code, Number(response.headers.get('Retry-After')) || 0)
   }
 
   if (response.status === 204) {
@@ -174,6 +184,35 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export const api = {
+  session: {
+    get: () => rawRequest<Session>('/auth/session'),
+    captcha: () => rawRequest<LoginCaptcha>('/auth/captcha'),
+    login: (username: string, password: string, captchaId: string, captcha: string) =>
+      postJSON<Session>('/auth/login', { username, password, captchaId, captcha }),
+    setup: (username: string, password: string, code: string) =>
+      postJSON<Session>('/auth/setup', { username, password, code }),
+    logout: () => request<void>('/auth/logout', { method: 'POST' }),
+  },
+  security: {
+    list: () => request<LoginSecurity>('/security/login-risks'),
+    unban: (ip: string) => postJSON<void>('/security/unban', { ip }),
+  },
+  users: {
+    list: () => request<ConsoleUser[]>('/users'),
+    save: (input: UserInput, id?: string) => id
+      ? request<ConsoleUser>(`/users/${encodeURIComponent(id)}`, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+        })
+      : postJSON<ConsoleUser>('/users', input),
+    remove: (id: string) => request<void>(`/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  },
+  options: {
+    providers: () => request<ProviderOption[]>('/options/providers'),
+    domains: () => request<DomainOption[]>('/options/domains'),
+    rules: () => request<RuleOption[]>('/options/rules'),
+    tunnels: () => request<TunnelOption[]>('/options/tunnels'),
+    remote: (id: string) => request<RemoteOption[]>(`/options/remote/${encodeURIComponent(id)}`),
+  },
   update: {
     status: () => request<AppUpdateStatus>('/update'),
     check: () => postJSON<AppUpdateStatus>('/update/check', {}),
@@ -349,7 +388,7 @@ export const api = {
       }),
   },
   selections: {
-    live: () => new EventSource(`${API_BASE}/selections/live`),
+    live: () => new EventSource(`${API_BASE}/selections/live`, { withCredentials: true }),
     list: () => request<SelectionSummary[]>('/selections'),
     get: (id: string) =>
       request<SelectionRecord>(`/selections/${encodeURIComponent(id)}`),

@@ -34,10 +34,11 @@ function readStoredMode(): ThemeMode {
 }
 
 interface ThemeProviderProps {
+  sync: boolean
   children: ReactNode
 }
 
-export function ThemeProvider({ children }: ThemeProviderProps) {
+export function ThemeProvider({ children, sync }: ThemeProviderProps) {
   const [mode, setModeState] = useState<ThemeMode>(readStoredMode)
   const [systemTheme, setSystemTheme] = useState<ResolvedTheme>(getSystemTheme)
   const [saveError, setSaveError] = useState<string | null>(null)
@@ -45,6 +46,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
   const saves = useRef(Promise.resolve())
 
   useEffect(() => {
+    if (!sync) return
     let active = true
     void api.settings.get().then(({ theme }) => {
       if (active && changes.current === 0 && theme) setModeState(theme)
@@ -52,7 +54,7 @@ export function ThemeProvider({ children }: ThemeProviderProps) {
       // 后端不可用时以首屏本地缓存为准。
     })
     return () => { active = false }
-  }, [])
+  }, [sync])
 
   useEffect(() => {
     const mediaQuery = window.matchMedia(DARK_MEDIA_QUERY)

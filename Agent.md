@@ -5,7 +5,7 @@
 | 要处理的问题 | 优先查阅 |
 | --- | --- |
 | 确定改动范围、模块依赖、启动和退出 | [项目边界](#项目边界) · [项目结构](#项目结构) · [运行架构](#运行架构) |
-| 新页面、交互、流量与账户信息 | [界面约定](#界面约定) · [仪表盘](#仪表盘) · [服务商账户](#服务商账户) |
+| 新页面、交互、流量与账户信息 | [控制台账户与作用域](#控制台账户与作用域) · [界面约定](#界面约定) · [仪表盘](#仪表盘) · [服务商账户](#服务商账户) |
 | 隧道创建、编辑、分组、端口、节点切换 | [资源标识与状态](#资源标识与状态) · [隧道与节点规则](#隧道与节点规则) · [隧道扩展选项](#隧道扩展选项) · [隧道详情](#隧道详情) |
 | 延迟、故障、DNS 和通知 | [优选结果](#优选结果) · [服务状态](#服务状态) · [DNS 与解析记录](#dns-与解析记录) · [启动确认与推送](#启动确认与推送) · [推送渠道](#推送渠道) · [日志](#日志) |
 | 修改数据库、增加适配器或接口 | [SQLite 与凭据](#sqlite-与凭据) · [扩展与兼容](#扩展与兼容) · [接口契约](#接口契约) · [常用 API](#常用-api) |
@@ -17,7 +17,7 @@ frpc-go 运行在能够访问内网服务的主机上，通过各服务商 API �
 
 | 范围 | 维护要求 |
 | --- | --- |
-| 本机管理 | 默认监听 `127.0.0.1:8050`。当前无管理端登录鉴权，CORS 允许任意来源。发布包使用同源 `/api`。不得把本机默认值描述为访问控制，也不要把控制台自身作为示例公网隧道。 |
+| 本机管理 | 默认监听 `127.0.0.1:8050`。管理操作必须登录。除同源外仅支持同主机名的本机 Vite 开发来源。发布包使用同源 `/api`。不得把本机默认值描述为访问控制，也不要把控制台自身作为示例公网隧道。 |
 | 资源归属 | 分清本地配置、受管远端隧道、服务商原有隧道和 DNS 记录。各自使用对应的操作入口。删除账户、停止进程、删除远端资源和清理记录的范围不同，见下文。 |
 | 数据与测试 | 本地 `data/`、`personalData/`、`.env`、SQLite 及其备份可能含真实数据。测试使用临时目录、模拟服务和虚构凭据。启动真实配置可能自动创建隧道、更新解析或发出推送。 |
 | 用户体验 | 中文界面，代码标识符使用英文。默认值、失败原因、缺失数据、禁用状态和操作后果保持可见。适配器未提供的数据按未知或不支持展示，不伪造成功、零流量或零延迟。 |
@@ -49,9 +49,9 @@ frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/di
 | `internal/cloudflare` | Cloudflare 区域、Token 权限检查、记录操作与目标地址识别 |
 | `internal/localports` | 枚举当前计算机 TCP/UDP 监听端口和进程信息，统计单个或多个端口上的已建立连接数 |
 | `internal/telemetry` | 采样 frpc 进程网络速率并汇总仪表盘实时隧道连接数 |
-| `internal/notify` | 推送渠道类型目录（Server 酱 / PushPlus）、密钥校验和推送请求 |
+| `internal/notify` | 推送渠道类型目录（Server 酱 Max / PushPlus）、密钥校验和推送请求 |
 | `frontend/src/api` | API 类型、请求和错误处理 |
-| `frontend/src/main.tsx`、`AppRoot.tsx`、`App.tsx` | React 挂载、主题、应用内通知、导航与页面缓存 |
+| `frontend/src/main.tsx`、`SessionRoot.tsx`、`AppRoot.tsx`、`App.tsx` | React 挂载、主题、应用内通知、导航与页面缓存 |
 | `frontend/src/pages/`、`components/`、`styles/` | 页面数据与交互、按业务分组的组件、响应式布局 |
 | `frontend/src/navigation.ts`、`hooks/`、`theme/`、`utils/` | 路由、通用 hooks、主题首屏恢复、日志和格式化 |
 | `internal/**/*_test.go`、`frontend/tests/`、`.github/scripts/test_release.py` | Go 包测试、前端逻辑测试与打包契约测试 |
@@ -109,6 +109,22 @@ frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/di
 | 子进程 | `ProcessStatus.running` 说明进程存活，`state` 区分启动中与确认就绪。多进程下核对 `runs` 中对应账户和隧道。 |
 | 公网与 DNS | TCPing 仅检查端口能否连接，不代表 HTTP 响应、证书或应用逻辑正常。DNS 同步单独检查。UDP 不做 TCPing。 |
 
+## 控制台账户与作用域
+
+- `internal/store/users.go` 管理本机登录账户。空库和首次升级从启动终端读取随机初始化码，验证后在同一把写锁内检查是否已有管理员。禁止默认密码、无人认领的远程注册及通过清空业务库重置密码。服务重启不影响已保存的账户，未使用的初始化码会更换。
+- `internal/httpapi/auth.go` 在全局中间件按已匹配的 Gin 路由模板判权，包括独立注册的更新接口。公开入口限静态页面、健康检查、会话状态、初始化、获取验证码和登录。未登录返回 401 `login_required`，越权返回 403。来源校验覆盖 API，开发允许相同回环主机名的 HTTP 5173。密码计算在存储锁外执行，连续登录失败限制按直连地址统计。
+- 会话是服务端内存中有效期 12 小时的随机标识，使用 `HttpOnly`、`SameSite=Strict`、路径 `/api` 的 Cookie，HTTPS 下设置 `Secure`。注销撤销当前会话，改账户或删除会撤销该账户全部会话。SSE 循环复查会话。前端轮询和窗口获得焦点时同步登录状态，捕获 `login_required` 时移除已挂载的业务页面。勿将上游授权失败当成本地退出。
+- 管理员可管理账户，不能删除、禁用或降级自己。普通账户按 `AppView` 勾选作用域，允许相应模块的查询与操作，同一模块内共享所有业务资源。禁止把 `users` 当作普通作用域。设置含控制台更新，日志、服务商、DNS 和隧道管理也应仅授权可信用户。隧道可查看实时优选，历史记录需优选结果权限。
+- 新增作用域要同步维护后端校验、路由授权、前端导航、侧栏、账户编辑和回归测试。跨模块引用使用 `/options/*` 的精简 DTO，禁止为使选择器可用而开放整个管理接口。普通用户的页面深链回退到有权访问的页面。后台进程与访问会话相互独立。
+
+### 登录风控与本机维护
+
+- `internal/httpapi/login_security.go` 为登录签发 5 位图形验证码。答案只保留在进程内，绑定直连 IP，2 分钟失效，同一 IP 提交一次即消费。客户端刷新时替换图片并清空输入。首次创建管理员仍通过启动终端的一次性初始化码验证。
+- 直连 IP 来自 `RemoteAddr`，IPv4 映射地址归一化，不信任转发头。初始化码错误、图形验证码失败与账户验证失败共同计数。5 分钟滚动窗口累计 5 次后暂停该 IP 登录及获取验证码 15 分钟。429 `ip_blocked` 附 `Retry-After` 秒数。登录成功清空计数，封禁期间重复请求不延长时限，已有会话不受影响。
+- `internal/store/login_risk.go` 按 IP 保存最近记录，读取和写入时定期清理 7 天前的数据。禁止记录密码、验证码或提交的用户名。管理员从「控制台账户 → 登录风控」查看和手动解封。反向代理或 NAT 后的多个用户可能共用直接连接地址。
+- `main.go` 在启动 Web 和后台任务之前分派 `maintenance.go` 命令。`user list`、`user reset-password <用户名>`、`user delete <用户名>`、`security list`、`security unban <IP>` 只操作已有数据库。密码通过终端隐藏输入两次，自动化仅用 `--password-stdin`。删除要求重输用户名或显式 `--yes`，始终保留至少一个启用的管理员。
+- `OpenMaintenance` 不运行启动迁移。维护接口只供本机命令使用，不给 Web 注册按用户名绕过管理员检查的路由。账户更新使用事务，服务通过 SQLite `PRAGMA data_version` 感知外部提交，同步账户并撤销相应会话。用临时库和双连接测试，避免接触真实用户数据。
+
 ## 界面约定
 
 - 保持页面简洁、美观，首屏直接进入「隧道管理」。每页突出一个主操作。使用清晰的标题、对齐和留白组织信息。
@@ -117,8 +133,8 @@ frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/di
 - 「设置 → GitHub 下载」默认直接下载。选择「通过下载源下载」后可用 `https://gh-proxy.com/`、`https://github.akams.cn/` 或自定义 HTTPS 前缀。前缀保留路径并规范为一个结尾斜杠，然后直接拼接原始完整下载地址。只处理 `github.com`、`githubusercontent.com` 及其子域的 HTTPS 发布包地址，非 GitHub 地址和版本查询保持原样。依赖页检查更新、手动安装、更新和隧道启动时补装均采用相同设置，原有文件校验继续生效。
 - 一组同类资源优先使用紧凑的列表。状态、内网目标、公网地址和规则可在同一行扫读。小屏允许自然换行，保留操作按钮和可访问名称。
 - 页面职责以 `navigation.ts` 和 `Sidebar.tsx` 为准。隧道卡片展示来源、协议、运行状态、内网目标、公网入口、节点和规则，卡片正文打开详情。控制台创建的隧道与服务商原有隧道分区展示，原有隧道只开放启停和删除。
-- 新页面在 `navigation.ts` 注册路径，并更新侧栏分组和 `App.tsx` 的页面挂载逻辑。桌面、平板、手机使用相同的导航状态。全局主题和通知由 `AppRoot.tsx` 挂载，避免每个页面重复订阅。
-- 侧栏分为工作区（仪表盘、隧道管理、规则管理、优选结果、服务状态）、资源管理（服务商账户、frpc 依赖下载、域名管理、解析记录）和系统（推送渠道、日志）。设置固定在侧栏底部。
+- 新页面在 `navigation.ts` 注册路径，并更新侧栏分组和 `App.tsx` 的页面挂载逻辑。桌面、平板、手机使用相同的导航状态。全局主题和通知由 `SessionRoot.tsx` 按会话挂载，避免每个页面重复订阅。
+- 侧栏分为工作区（仪表盘、隧道管理、规则管理、优选结果、服务状态）、资源管理（服务商账户、frpc 依赖下载、域名管理、解析记录）和系统（推送渠道、日志、控制台账户）。设置和退出登录固定在侧栏底部。
 - 页面负责加载、操作与错误状态，重复表单和列表放在 `components/`。主题样式沿用 Fluent tokens。窄屏允许字段换行、表单分栏降为单列，弹窗标题和按钮保持可达，正文独立滚动。长域名、IPv6、账户名和多行提示不得压住按钮或被固定高度裁掉。
 
 - 对新增页面，隐藏时暂停页面专用轮询，清理 SSE 和事件监听，避免迟到的请求覆盖新选择。全局通知继续工作。
@@ -227,7 +243,9 @@ TCP/UDP 隧道的外网端口策略保存在隧道配置中。新建时界面默
 
 ## 推送渠道
 
-- 「推送渠道」独立于「设置」，负责新增、编辑、删除推送渠道，启用或停用、订阅事件（启动成功或节点优选结果）以及发送测试推送。当前支持 Server 酱（Turbo、Server 酱³ 与 Max 按 SendKey 格式自动识别）和 PushPlus（推送加，使用 Token）；渠道类型的名称、密钥标签与说明由 `GET /api/notification-kinds` 提供给前端，新增服务商时在 `internal/notify` 登记即可。SendKey / Token 只保存在 SQLite 的凭据列，API 响应仅返回是否已配置。
+- 保留渠道标识 `serverchan`，仅接受 `scx-<数字 UID>-<24 位字母数字>`。向 `https://<uid>.max.ft07.com/v1/send` 发送 JSON，密钥只进 Bearer 请求头，拒绝跳转。标题最多 100 个字符，正文最多 32 KiB。HTTP 200 且 `pushid` 与 `message_id` 非空一致表示受理。旧密钥保留在本地，响应标记 `needsMigration`，不自动推送。更换后需要手动重新启用。
+
+- 「推送渠道」独立于「设置」，负责新增、编辑、删除推送渠道，启用或停用、订阅事件（启动成功或节点优选结果）以及发送测试推送。当前支持 Server 酱 Max 和 PushPlus（推送加，使用 Token）；渠道类型的名称、密钥标签与说明由 `GET /api/notification-kinds` 提供给前端，新增服务商时在 `internal/notify` 登记即可。SendKey / Token 只保存在 SQLite 的凭据列，API 响应仅返回是否已配置。
 - 每个渠道可订阅 `tunnel_ready`（受管隧道启动成功）与 `node_selected`（节点优选完成，也包含账户剩余流量达到或低于阈值引发的停用、重新优选或失败通知），后端按事件遍历启用且已配置的渠道，按渠道类型分别请求对应推送接口。测试推送使用已保存的密钥。
 - 旧版本保存在「设置 → 通知」的 Server 酱配置会在启动时一次性迁移为一个订阅两个事件的推送渠道，并清空旧设置中的密钥；设置 API 的旧字段保留以兼容旧调用，界面不再展示。
 
@@ -270,7 +288,7 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 
 - frpc 进程启动后进入 `starting`。只匹配当次进程的 stdout 或 stderr，首次命中才切到 `running`。`ProcessStatus.running` 表示进程是否仍在运行，状态确认读 `state`。
 - 「设置 → 启动确认」可以修改启动成功正则或恢复默认。默认识别「启动成功」「成功启动隧道」（LoliaFrp 的 `LoliaFRP-CLI` 输出）和 `start proxy success` 等日志；保存过的旧版默认正则会在启动时自动迁移为新版，不覆盖用户自定义正则。规则在下一次启动生效。等待超过一分钟时显示提示，后续匹配仍可确认成功。
-- 启动确认只推送一次，内容包含隧道名、账户、节点和可用的公网入口，按「推送渠道」中订阅了 `tunnel_ready` 的启用渠道发送。渠道与事件在前述「推送渠道」页面维护；Server 酱 Turbo、Server 酱³ 和 Max 根据 SendKey 前缀分别请求对应官方入口，PushPlus 请求推送加接口，均保留密钥大小写。推送失败写入后端日志，隧道继续运行。
+- 启动确认只推送一次，内容包含隧道名、账户、节点和可用的公网入口，按「推送渠道」中订阅了 `tunnel_ready` 的启用渠道发送。渠道与事件在前述「推送渠道」页面维护；Server 酱 Max 通过 UID 专属域名请求 v1 接口，PushPlus 请求推送加接口，均保留密钥大小写。推送失败写入后端日志，隧道继续运行。
 - SendKey / Token 保存在 SQLite 的凭据列，渠道 API 仅返回配置状态。旧版「设置 → 通知」字段已迁移，接口保留兼容。
 
 ## SQLite 与凭据
@@ -282,6 +300,8 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 | `kind` | 生命周期和敏感字段 |
 | --- | --- |
 | `settings` | 单例 `app`。`savedSettings` 额外保存 `activeTunnelId`、`autoStartMigrated`、`rulesVersion`、`dataVersion`。公开设置 DTO 不应暴露内部迁移标记。 |
+| `login_risk` | 按 IP 保存失败时间窗口、最近原因、封禁和手动解除时间。重启后继续生效。 |
+| `user` | 控制台账户、管理员标志、禁用状态和作用域。仅在 `secret` 存 bcrypt 密码哈希，不在响应、日志或前端存储中保存密码。 |
 | `provider` / `domain` / `channel` | 账户资料、托管区域、推送订阅的展示信息与凭据分列。旧 Cloudflare 记录的 `secret` 是 Token 原文，其他 DNS 服务商使用序列化的凭据对。 |
 | `rule` / `tunnel` | 规则包含候选快照与刷新时间。隧道包含用户输入、跟随关系、远端绑定及最近错误。自定义 TOML、扩展选项和访问密码也可能含敏感内容。 |
 | `selection` / `service_check` | 优选历史全局最多 300 条。每条受管隧道的 TCPing 历史最多 120 条，键为 `tunnel\|<本地 ID>`。 |
@@ -294,7 +314,7 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 
 ### 凭据和隐私
 
-- 本地数据库默认位于 `data/frpc-go.sqlite`，使用 `FRPC_DB_PATH` 覆盖。每个数据库仅由一个实例使用。凭据与数据库文件都应按敏感信息处理，浏览器仅缓存主题偏好。
+- 本地数据库默认位于 `data/frpc-go.sqlite`，使用 `FRPC_DB_PATH` 覆盖。每个数据库仅运行一个服务实例，允许本机维护命令短时连接。凭据与数据库文件都应按敏感信息处理，浏览器仅缓存主题偏好。
 
 - `settings/app` 的读取对异常字节做了容错：若 JSON 因外部原因损坏（例如混入 ESC/NUL 控制字节），启动时会尽量恢复仍完整的已知字段（主题、启动正则、流量阈值、活动隧道、数据版本等）并立即重写合法 JSON，避免数据库无法打开；未知或损坏字段使用默认值。启动成功正则写入与读取时都会移除 ANSI 颜色/控制序列和非法控制字符，避免从终端日志粘贴的字符串破坏设置。
 - 凭据存放在 SQLite 的独立列，目前未做应用层加密。将数据库及其备份作为私密数据保管。已保存的账户、DNS 和推送密钥不得回传到管理 API、写入浏览器存储或日志。OpenFrp 与 SakuraFrp 按官方客户端要求传递启动参数；LoliaFrp 只保存 OAuth2 access/refresh token 和登录时使用的 Client ID，刷新令牌时串行执行并在 401 时最多重试一次，临时 frpc 配置文件使用受限权限并在进程结束后删除；进程输出会对凭据脱敏。
@@ -328,7 +348,7 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 
 - 通用路由在 `internal/httpapi/api.go` 的 `New` 中注册。控制台更新路由由 `main.go` 调用 `httpapi.RegisterUpdates` 注册。统一前缀 `/api`，请求体上限 1 MiB，结构体 JSON 绑定拒绝未知字段。跨端使用 camelCase，服务商节点及隧道 ID 以字符串传递。可选字段需区分省略、空值和显式 `false`。
 - 创建资源通常返回 201 和 `Location`。删除等无正文成功响应使用 204，前端按 `undefined` 处理。错误结构为 `{"error":{"code":"…","message":"…"}}`。使用 `errors.As` 解析类型，包装时保留错误链。
-- 常见映射为 400 无效 JSON 或校验失败，401 上游授权失败，404 资源缺失，405 方法不支持，409 业务冲突，429 上游限流，502 上游调用异常，500 未分类错误。上游授权失败与控制台本身的访问控制是两个概念。
+- 常见映射为 400 无效 JSON 或校验失败，401 控制台会话或上游授权失败，403 来源或作用域被拒绝，404 资源缺失，405 方法不支持，409 业务冲突，429 上游限流，502 上游调用异常，500 未分类错误。上游授权失败与控制台本身的访问控制是两个概念。
 - `frontend/src/api/client.ts` 的 `rawRequest` 统一处理网络中断、错误响应、空响应及解析失败。`ApiRequestError` 保留状态码和错误码。新增接口同时维护 `types.ts`，避免页面自行拼接后端地址或根据中文错误文案判断业务分支。
 - 实时优选使用 `text/event-stream`。`httpapi/selections.go` 首次发送当前快照，每 100 毫秒核对版本，15 秒发送保活注释。慢客户端可以略过中间快照，按最新快照渲染。退出时关闭 `EventSource`。完成结果以历史记录为准。
 - 非 API 的 GET / HEAD 请求优先匹配静态资源，页面深链回退到 `index.html`。缺少构建产物时返回 503，缺失的 `assets/` 文件返回 404。保留目录边界校验、入口页不缓存及哈希资源长缓存策略。
@@ -339,6 +359,12 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 
 | 路径 | 方法与用途 |
 | --- | --- |
+| `/auth/captcha` | `GET` 返回随机 `id`、PNG 数据地址 `image` 和 `expiresIn` 秒数，禁止缓存 |
+| `/security/login-risks`、`/security/unban` | 管理员专用。`GET` 查看风控记录，`POST` 提交 `{"ip":"192.0.2.1"}` 解封 |
+| `/auth/session` | `GET` 查询当前账户或是否需要初始化 |
+| `/auth/setup`、`/auth/login`、`/auth/logout` | `POST` 初始化、登录和注销。前两项提供 `username` 和 `password`，初始化另需 `code`，登录另需 `captchaId` 和 `captcha`（数字字符串） |
+| `/users`、`/users/:id` | 管理员专用。`GET` 列表，`POST` 创建，`PUT` 替换账户配置，密码留空保持原值，`DELETE` 删除 |
+| `/options/providers`、`/options/domains`、`/options/rules`、`/options/tunnels`、`/options/remote/:id` | `GET` 按页面提供选择器和关联名称 |
 | `/health`、`/system` | `GET` 健康状态和系统环境 |
 | `/local-ports` | `GET` 读取当前计算机 TCP/UDP 监听端口，包含监听地址、端口、PID 和进程名，供隧道表单快速填充内网端口 |
 | `/clients`、`/clients/:kind` | `GET` 查看各家客户端。`POST` 下载核心。`DELETE` 删除已停止的客户端和版本清单 |
@@ -347,8 +373,8 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 | `/update` | `GET` 查询当前版本、最新正式版、检查时间、可用性、手动升级原因、错误和阶段。阶段为 `idle`、`checking`、`installing` 或 `restarting`。 |
 | `/update/check`、`/update/install` | `POST` 手动检查或安装。安装只接受已检查的版本，如 `{"version":"0.2.0"}`。202 表示已受理，轮询状态确认结果。任务冲突或版本已变化返回 409。 |
 | `/settings/notifications/test` | `POST` 用旧版保存的 SendKey 发送一条测试消息，仅为兼容保留 |
-| `/notification-kinds` | `GET` 支持的推送渠道类型：类型标识、显示名称、密钥标签与说明（Server 酱 / PushPlus），供前端渲染类型选择 |
-| `/notification-channels`、`/notification-channels/:id` | `GET` 列出推送渠道。`POST` 新建（`kind` + Server 酱 SendKey 或 PushPlus Token + 事件）。`PATCH` 更新名称、启用状态、订阅事件或替换 / 移除密钥。`DELETE` 删除渠道 |
+| `/notification-kinds` | `GET` 支持的推送渠道类型：类型标识、显示名称、密钥标签与说明（Server 酱 Max / PushPlus），供前端渲染类型选择 |
+| `/notification-channels`、`/notification-channels/:id` | `GET` 列出推送渠道。`POST` 新建（`kind` + Server 酱 Max SendKey 或 PushPlus Token + 事件）。`PATCH` 更新名称、启用状态、订阅事件或替换 / 移除密钥。`DELETE` 删除渠道 |
 | `/notification-channels/:id/test` | `POST` 用该渠道已保存的密钥发送测试消息 |
 | `/provider-catalog` | `GET` 适配器、能力与登录方式 |
 | `/providers`、`/providers/:id` | 列出、添加、读取服务商账户。`DELETE` 删除账户，并清理规则节点池和本地隧道的引用 |
@@ -489,7 +515,7 @@ git diff --cached --check
 ## 控制台更新
 
 - 在「设置 → 控制台更新」检查版本。默认提示用户确认，「稍后再说」在当前页面会话内忽略该版本。手动检查只展示结果。开启 `autoUpdate` 后，后台定时检查可直接安装并重启，即使浏览器已关闭。重启会中断隧道，恢复仍遵循自启动设置。
-- 更新写请求及修改自动更新、GitHub 下载方式或下载源的请求经过 `allowUpdateWrite` 跨来源检查。开发时允许本机 Vite 默认端口 5173。此检查不提供用户身份验证。服务端只从指定仓库选择更高的正式版本，不接受前端传入的包地址、路径或摘要。
+- 更新写请求及修改自动更新、GitHub 下载方式或下载源的请求经过 `originGuard` 跨来源检查。开发时允许本机 Vite 默认端口 5173。此检查不提供用户身份验证。服务端只从指定仓库选择更高的正式版本，不接受前端传入的包地址、路径或摘要。
 - 版本与 SHA-256 摘要来自 GitHub，缺少附件摘要时读取官方 `SHA256SUMS`。只有压缩包允许经过配置的 HTTPS 下载源。修改发布脚本时同步检查 `internal/update/github.go` 的文件命名、ARM 映射和 `archive.go` 的解包白名单。
 - 原地更新仅支持标准发布目录。校验摘要、解包路径、大小、网页、版本文件和新程序的 `--version` 后，备份并替换可执行文件、`frontend/dist` 和 `VERSION`，保留数据。关闭 HTTP、后台任务、适配器与数据库后再启动新版。替换失败或重新启动命令失败时尝试还原。新版进程启动后的运行故障需停服并从 `.frpc-go-backup-*` 手动恢复这三项。
 - 使用 `go test ./internal/update ./internal/httpapi ./internal/store` 和 `npm test --prefix frontend` 验证正式版筛选、异常归档、摘要不匹配、回滚、请求限制、设置持久化和弹窗行为。安装演练使用临时发布目录，避免替换正在使用的程序。
@@ -513,7 +539,7 @@ git diff --cached --check
 
 [LoliaFrp API 文档](https://api-docs.lolia.link/llms.txt)
 
-[Server 酱文档](https://sct.ftqq.com/)
+[Server 酱 Max 推送接口](https://doc.max.ft07.com/api/send.md)
 
 [PushPlus 推送加文档](https://www.pushplus.plus/doc/)
 

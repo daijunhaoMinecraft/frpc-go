@@ -90,14 +90,14 @@ function CopyValue({ value, label }: { value: string; label: string }) {
 
 export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }: {
   active: boolean
-  onOpenLogs: () => void
-  onOpenProviders: () => void
-  onOpenRules: () => void
+  onOpenLogs?: () => void
+  onOpenProviders?: () => void
+  onOpenRules?: () => void
 }) {
   const tunnels = useRemoteData(api.tunnels.list, 3000)
-  const rules = useRemoteData(api.rules.list)
-  const domains = useRemoteData(api.domains.list)
-  const providers = useRemoteData(api.providers.list)
+  const rules = useRemoteData(api.options.rules)
+  const domains = useRemoteData(api.options.domains)
+  const providers = useRemoteData(api.options.providers)
   const process = useRemoteData(api.process.get, active ? 2000 : undefined)
   const notify = useAppNotify()
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -272,7 +272,7 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
         title="隧道管理"
         actions={
           <>
-            <Button appearance="subtle" icon={<DocumentRegular />} onClick={onOpenLogs}>日志</Button>
+            {onOpenLogs && <Button appearance="subtle" icon={<DocumentRegular />} onClick={onOpenLogs}>日志</Button>}
             <Button appearance="primary" icon={<AddRegular />} onClick={() => { setEditing(undefined); setDialogOpen(true) }} disabled={!domains.data}>
               新建隧道
             </Button>
@@ -290,7 +290,7 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
       {providers.data?.length === 0 && list.length > 0 && (
         <MessageBar intent="info">
           <MessageBarBody>启动隧道需要服务商账户。</MessageBarBody>
-          <Button size="small" appearance="transparent" onClick={onOpenProviders}>添加账户</Button>
+          {onOpenProviders && <Button size="small" appearance="transparent" onClick={onOpenProviders}>添加账户</Button>}
         </MessageBar>
       )}
       {tunnels.data && (
@@ -348,7 +348,7 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
           icon={<ArrowRoutingRegular />}
           title="还没有通过本软件创建的隧道"
           description={providers.data?.length === 0 ? '添加服务商账户后，即可通过本软件创建并启动隧道。' : '点击右上角「新建隧道」创建，节点和公网端口由本软件管理。'}
-          action={providers.data?.length === 0 && <Button icon={<AddRegular />} onClick={onOpenProviders}>添加账户</Button>}
+          action={providers.data?.length === 0 && onOpenProviders && <Button icon={<AddRegular />} onClick={onOpenProviders}>添加账户</Button>}
         />
       )}
 
@@ -543,11 +543,11 @@ export function TunnelPage({ active, onOpenLogs, onOpenProviders, onOpenRules }:
       )}
 
       {active && dialogOpen && domains.data && (
-        <AddTunnelDialog domains={domains.data} providers={providers.data ?? []} rules={rules.data} tunnel={editing} onClose={() => { setDialogOpen(false); setEditing(undefined) }} onOpenRules={() => {
+        <AddTunnelDialog domains={domains.data} providers={providers.data ?? []} rules={rules.data} tunnel={editing} onClose={() => { setDialogOpen(false); setEditing(undefined) }} onOpenRules={onOpenRules && (() => {
           setDialogOpen(false)
           setEditing(undefined)
           onOpenRules()
-        }} onSaved={(saved) => {
+        })} onSaved={(saved) => {
           tunnels.setData((current) => current?.some((item) => item.id === saved.id)
             ? current.map((item) => item.id === saved.id ? saved : item)
             : [saved, ...(current ?? [])])

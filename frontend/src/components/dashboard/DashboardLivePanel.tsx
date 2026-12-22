@@ -27,7 +27,7 @@ const REFRESH_INTERVAL = 1000
 interface DashboardLivePanelProps {
   active: boolean
   refreshKey: number
-  onOpenTunnels: () => void
+  onOpenTunnels?: () => void
 }
 
 function tunnelStatusLabel(tunnel: DashboardTunnel): string {
@@ -140,14 +140,14 @@ export function DashboardLivePanel({
             <section className="dashboard-live-section" aria-label="隧道当前连接数">
               <div className="dashboard-live-section-head">
                 <h3>隧道连接数</h3>
-                <Button
+                {onOpenTunnels && <Button
                   size="small"
                   appearance="subtle"
                   icon={<ArrowRoutingRegular aria-hidden="true" />}
                   onClick={onOpenTunnels}
                 >
                   隧道管理
-                </Button>
+                </Button>}
               </div>
               {data.tunnels.length === 0 ? (
                 <p className="dashboard-live-empty">还没有本软件创建的隧道。</p>

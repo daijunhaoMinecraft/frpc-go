@@ -264,7 +264,7 @@ function MonitorRow({ monitor, dnsInterval, onRefresh }: {
 
 interface ServiceStatusPageProps {
   active: boolean
-  onOpenTunnels: () => void
+  onOpenTunnels?: () => void
 }
 
 export function ServiceStatusPage({ active, onOpenTunnels }: ServiceStatusPageProps) {
@@ -342,7 +342,7 @@ export function ServiceStatusPage({ active, onOpenTunnels }: ServiceStatusPagePr
           title="还没有隧道"
           description="在隧道管理中创建并启动隧道后，服务状态会按测活间隔检查公网地址是否可访问；未运行、未部署和 UDP 隧道也会显示各自的状态。"
           action={
-            <Button
+            onOpenTunnels && <Button
               appearance="primary"
               icon={<ArrowRoutingRegular aria-hidden="true" />}
               onClick={onOpenTunnels}

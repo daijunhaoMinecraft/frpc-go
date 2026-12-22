@@ -60,7 +60,7 @@ func TestRegexRuleRefresh(t *testing.T) {
 	manager := provider.NewManager(data)
 	manager.Register(adapter)
 	logger := log.New(io.Discard, "", 0)
-	server := New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager))
+	server := adminServer(t, data, New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager)))
 	call := func(path, body string, status int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))

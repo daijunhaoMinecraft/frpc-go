@@ -3,13 +3,10 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 
 import './index.css'
-import AppRoot from './AppRoot.tsx'
-import { ThemeProvider } from './theme/ThemeProvider'
+import { SessionRoot } from './SessionRoot'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ThemeProvider>
-      <AppRoot />
-    </ThemeProvider>
+    <SessionRoot />
   </StrictMode>,
 )

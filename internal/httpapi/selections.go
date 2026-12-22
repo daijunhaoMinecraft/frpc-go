@@ -16,9 +16,13 @@ func (a *API) liveSelections(c *gin.Context) {
 	defer tick.Stop()
 	heartbeat := time.NewTicker(15 * time.Second)
 	defer heartbeat.Stop()
+	token, _ := c.Cookie(sessionCookie)
 	var version uint64
 	first := true
 	for {
+		if _, ok := a.store.Session(token); !ok {
+			return
+		}
 		update := a.tunnels.SelectionProgress(version)
 		if first || update.Version != version {
 			first, version = false, update.Version

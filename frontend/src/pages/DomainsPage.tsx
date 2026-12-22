@@ -5,7 +5,7 @@ import {
 } from '@fluentui/react-icons'
 
 import { api, getErrorMessage } from '../api/client'
-import type { DomainPermissionReport, DomainProvider, FrpcDomain, Tunnel } from '../api/types'
+import type { DomainPermissionReport, DomainProvider, FrpcDomain, TunnelOption } from '../api/types'
 import { PageHeader } from '../components/PageHeader'
 import { AddDomainDialog } from '../components/domains/AddDomainDialog'
 import { DeleteDomainDialog } from '../components/domains/DeleteDomainDialog'
@@ -19,7 +19,7 @@ import '../styles/domains.css'
 
 interface CardProps {
   domain: FrpcDomain
-  tunnels: Tunnel[] | undefined
+  tunnels: TunnelOption[] | undefined
   onEdit: () => void
   onDelete: () => void
 }
@@ -94,7 +94,7 @@ type DialogState =
 
 export function DomainsPage({ active }: { active: boolean }) {
   const { data, error, loading, reload, setData } = useRemoteData(api.domains.list)
-  const tunnels = useRemoteData(api.tunnels.list)
+  const tunnels = useRemoteData(api.options.tunnels)
   const { reload: reloadTunnels } = tunnels
   const wasActive = useRef(active)
   const [dialog, setDialog] = useState<DialogState>()
@@ -107,7 +107,7 @@ export function DomainsPage({ active }: { active: boolean }) {
     wasActive.current = active
   }, [active, reloadTunnels])
 
-  const byDomain = new Map<string, Tunnel[]>()
+  const byDomain = new Map<string, TunnelOption[]>()
   for (const tunnel of tunnels.data ?? []) {
     if (!tunnel.domainId) continue
     const group = byDomain.get(tunnel.domainId) ?? []

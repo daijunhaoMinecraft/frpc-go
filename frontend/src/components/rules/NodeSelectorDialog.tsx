@@ -152,7 +152,7 @@ export function NodeSelectorDialog({
     reload: reloadNodes,
   } = useRemoteData(api.nodes.list)
   const catalog = useRemoteData(api.catalog.list)
-  const accounts = useRemoteData(api.providers.list)
+  const accounts = useRemoteData(api.options.providers)
   const loading = nodesLoading || catalog.loading
   const error = nodesError || catalog.error
   const reload = () => {

@@ -4,9 +4,7 @@ import {
   createLightTheme,
 } from '@fluentui/react-components'
 
-import App from './App'
-import { AppNotificationProvider } from './components/notifications/AppNotificationProvider'
-import { TunnelStatusNotifier } from './components/notifications/TunnelStatusNotifier'
+import type { ReactNode } from 'react'
 import { useThemeMode } from './theme/useThemeMode'
 
 const blue = {
@@ -49,7 +47,7 @@ const darkTheme = {
   colorBrandBackground: blue[80],
 }
 
-function AppRoot() {
+function AppRoot({ children }: { children: ReactNode }) {
   const { resolvedTheme } = useThemeMode()
 
   return (
@@ -58,10 +56,7 @@ function AppRoot() {
       applyStylesToPortals={false}
       theme={resolvedTheme === 'dark' ? darkTheme : lightTheme}
     >
-      <AppNotificationProvider>
-        <TunnelStatusNotifier />
-        <App />
-      </AppNotificationProvider>
+      {children}
     </FluentProvider>
   )
 }

@@ -25,7 +25,7 @@ func domainRequests(t *testing.T, data *store.Store) func(string, string, string
 	var logs bytes.Buffer
 	logger := log.New(&logs, "", 0)
 	manager := provider.NewManager(data)
-	server := New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager))
+	server := adminServer(t, data, New(data, logger, "", manager, rules.New(data, manager, logger), tunnels.New(data, manager, logger), telemetry.New(data, manager)))
 	return func(method, path, body string, status int, out any) {
 		t.Helper()
 		req := httptest.NewRequest(method, "/api/"+path, strings.NewReader(body))
