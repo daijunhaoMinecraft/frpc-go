@@ -1,19 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
-  <title>frpc 服务端与客户端</title>
-  <defs>
-    <linearGradient id="blue" x1="7" y1="0" x2="38" y2="48" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#3385fa"/>
-      <stop offset="1" stop-color="#1741c8"/>
-    </linearGradient>
-  </defs>
-  <rect width="48" height="48" rx="12" fill="url(#blue)"/>
-  <path stroke="#81f5e6" stroke-width="3.5" stroke-linecap="round" d="M29 11h4a4 4 0 0 1 4 4v2M11 28v3a4 4 0 0 0 4 4h1"/>
-  <rect x="6" y="7" width="19" height="7" rx="2" fill="white"/>
-  <rect x="6" y="16.5" width="19" height="7" rx="2" fill="white"/>
-  <circle cx="10.5" cy="10.5" r="1.65" fill="#2263da"/>
-  <circle cx="10.5" cy="20" r="1.65" fill="#2263da"/>
-  <rect x="20" y="20" width="23" height="17" rx="3.5" fill="white" stroke="#2156db" stroke-width="4" paint-order="stroke"/>
-  <rect x="23" y="23" width="17" height="10" rx="1" fill="#1549c5"/>
-  <path d="M29 36h5v4h-5z" fill="white"/>
-  <path d="M26 40.5h11" stroke="white" stroke-width="3" stroke-linecap="round"/>
+  <title>frpc-go · 服务器与显示器</title>
+  <style>
+    .devices { stroke-width: 1.1 }
+    @media (max-width: 24px) {
+      .devices { stroke-width: 2.4 }
+      .link { display: none }
+    }
+  </style>
+  <rect width="48" height="48" rx="6" fill="#fff"/>
+  <g class="devices" stroke="#000" stroke-linejoin="round">
+    <rect x="4" y="5" width="23" height="20" rx="1.5"/>
+    <path d="M4 15h23M8 10h4M8 20h4"/>
+    <path class="link" d="M10 25v12h5"/>
+    <rect x="19" y="20" width="25" height="18" rx="1.5" fill="#fff"/>
+    <path d="M31.5 38v5M25 43h13"/>
+  </g>
 </svg>

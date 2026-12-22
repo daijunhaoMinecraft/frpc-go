@@ -28,11 +28,6 @@
   line-height: 1.2;
 }
 
-.app-brand img {
-  border-radius: 27%;
-  box-shadow: 0 4px 10px #2255d627;
-}
-
 .app-brand strong {
   font-size: 24px;
   letter-spacing: -1px;

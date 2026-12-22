@@ -1,16 +1,32 @@
-# frpc-go · 本地隧道控制台
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/readme/banner-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset=".github/assets/readme/banner-light.svg">
+    <img src=".github/assets/readme/banner-light.svg" width="100%" alt="frpc-go · 本地隧道控制台">
+  </picture>
+</h1>
 
-[English](README.en.md) · [下载发布包](https://github.com/daijunhaoMinecraft/frpc-go/releases) · [更新日志](CHANGELOG.md) · [许可证](LICENSE)
+<p align="center">
+  <a href="https://github.com/daijunhaoMinecraft/frpc-go/releases/latest">下载最新版</a> · <a href="#下载与启动">快速开始</a> · <a href="#功能图解">功能图解</a> · <a href="#配置备份与排查">配置与升级</a> · <a href="CHANGELOG.md">更新日志</a> · <a href="README.en.md">English</a>
+</p>
 
-frpc-go 把多个服务商的账户、节点和隧道放在一个本地网页中管理。它在运行控制台的电脑上启动服务商提供的 frpc 客户端，把内网服务映射到公网。你可以固定使用某个节点，也可以让控制台按延迟、可用性和剩余流量自动选点。
+**frpc-go** 是一个本地隧道控制台。在同一个网页管理 OpenFrp、SakuraFrp 和 LoliaFrp 账户，把内网服务映射到公网。你可以固定节点，也可以让控制台按延迟、可用性和剩余流量选择节点与账户。
 
-例如，家中电脑上的 Web 服务监听 `127.0.0.1:8080`。你可以创建一条 HTTPS 隧道，绑定自己的子域名，指定两个账户参与优选。切换节点后，控制台会分别展示新节点是否可达、域名是否已解析到新地址。
+<details>
+<summary><strong>40 秒演示 · 从添加账户到验证公网访问</strong></summary>
 
-> **使用范围**　请只在可信设备上运行。控制台默认监听本机，没有登录鉴权，API 允许跨来源访问。不要把控制台端口映射到公网。SQLite 数据库包含未在应用层加密的账户凭据、DNS 密钥和推送密钥。
+橙框标出每一步的操作位置。演示和截图使用真实界面与模拟数据。发布包未附图片，可[查看在线图文版](https://github.com/daijunhaoMinecraft/frpc-go/blob/master/README.md)。
+
+![40 秒演示 · 从添加账户到验证公网访问](.github/assets/readme/demo.gif)
+
+</details>
 
 ## 下载与启动
 
-从 [GitHub Releases](https://github.com/daijunhaoMinecraft/frpc-go/releases) 选择与操作系统、CPU 对应的 `frpc-go-v版本-系统-架构` 压缩包。发布包带有网页和后端程序，无需安装 Go 或 Node.js。服务商的 frpc 客户端在首次启动隧道时按需下载。
+> [!WARNING]
+> **只在可信设备上运行。** 控制台没有登录鉴权，API 允许跨来源访问。请勿将管理端口 <code>8050</code> 映射到公网。SQLite 中的账户凭据、DNS 密钥和推送密钥未在应用层加密，请妥善保护数据库和备份。
+
+从 [GitHub Releases](https://github.com/daijunhaoMinecraft/frpc-go/releases/latest) 选择与操作系统、CPU 对应的 `frpc-go-v版本-系统-架构` 压缩包。发布包带有网页和后端程序，无需安装 Go 或 Node.js。服务商的 frpc 客户端在首次启动隧道时按需下载。
 
 | 系统 | 适用设备与文件名中的架构 | 格式 |
 | --- | --- | --- |
@@ -18,42 +34,209 @@ frpc-go 把多个服务商的账户、节点和隧道放在一个本地网页中
 | macOS（`darwin`） | Apple 芯片 `arm64`、Intel `amd64` | `.tar.gz` |
 | Linux | `amd64`、`arm64`、`386`、`armv7`、`riscv64`、`loong64` | `.tar.gz` |
 
-**客户端兼容性**　Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三家服务商的适配。Linux `386`、`armv7` 和 `loong64` 适配 SakuraFrp、LoliaFrp，Linux `riscv64` 适配 SakuraFrp。实际可下载的版本取决于服务商的发布清单。
+<details>
+<summary>服务商客户端与 CPU 架构兼容性</summary>
+
+Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三家服务商的适配。Linux `386`、`armv7` 和 `loong64` 适配 SakuraFrp、LoliaFrp，Linux `riscv64` 适配 SakuraFrp。实际可下载的版本取决于服务商的发布清单。
+
+</details>
 
 1. 同时下载 `SHA256SUMS`。用 Windows PowerShell 的 `Get-FileHash .\文件名.zip -Algorithm SHA256`、Linux 的 `sha256sum 文件名.tar.gz` 或 macOS 的 `shasum -a 256 文件名.tar.gz` 与清单中同名文件的摘要比对。
 2. 将压缩包完整解压到可写目录。进入包含程序和 `frontend` 文件夹的目录，在终端中运行 Windows 的 `.\frpc-go.exe` 或 macOS / Linux 的 `./frpc-go`。使用 `--version` 可只查看版本。
 3. 访问 <http://127.0.0.1:8050>。关闭网页后隧道继续运行，在终端按 `Ctrl+C` 可退出程序并停止子进程。
 
+[创建第一条隧道](#创建第一条隧道) · [绑定 HTTPS 域名](#域名与解析) · [备份与升级](#配置备份与排查) · [常见问题](#常见问题)
+
 ## 创建第一条隧道
 
-1. 在「服务商账户」添加一个账户。
+下面把一张测试网页通过 **TCP** 发布到公网，无需域名。先在运行控制台的电脑上打开 <http://127.0.0.1:8080/>，确认网页可以访问。没有现成网页时，可新建一个只含测试用 `index.html` 的目录，在该目录运行 `python -m http.server 8080 --bind 127.0.0.1`（需要 Python 3）。
 
-   | 服务商 | 登录方式 | 选点方式 |
-   | --- | --- | --- |
-   | OpenFrp | 浏览器授权或 Authorization | 手动、规则调度 |
-   | SakuraFrp | 访问密钥 | 手动、规则调度 |
-   | LoliaFrp | 创建 OAuth2 应用，填写 Client ID 后完成设备授权 | 手动，节点地址在创建后返回 |
+在「[服务商账户](#账户与隧道)」添加一个账户，然后打开「隧道管理 → 新建隧道」。
 
-2. 确认内网服务可访问。HTTP/HTTPS 还需要先在「域名管理」添加托管域名并检查权限。建议使用专用子域名，自动同步可能更新已有的同名解析记录。
-3. 在「隧道管理」新建隧道，填写名称、协议、内网地址与端口。TCP/UDP 可指定、随机分配或跟随另一条隧道的公网端口。HTTP/HTTPS 选择域名并填写子域名。
-4. 选择「普通创建」并指定账户和节点，或先在「规则管理」选好账户、地区和候选节点，再选择「走调度」和对应规则。也可复用指定隧道的节点。
-5. 保存并启动，在「服务状态」检查公网连通性，再从外网实际访问服务。可在「日志」查看客户端输出。
+- **OpenFrp**　使用浏览器授权或 Authorization，支持手动选点和规则调度。
+- **SakuraFrp**　使用访问密钥，支持手动选点和规则调度。
+- **LoliaFrp**　创建 OAuth2 应用，填写 Client ID 并完成设备授权。手动选点，创建后返回节点地址。
 
-同一实例同时运行一个由控制台创建的隧道组。通过节点或端口跟随关联的隧道可以一起运行，例如远程桌面的 TCP 和 UDP。服务商原有隧道可独立启停。勾选「程序启动时自动启动」后，控制台下次运行时会尝试恢复该组。
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>01　内网目标</strong>
+      <p><a href=".github/assets/readme/screenshots/create.png"><img src=".github/assets/readme/screenshots/create.png" width="100%" alt="新建 TCP 隧道，目标为本机 8080 端口"></a></p>
+      名称填「文档预览」，协议选 TCP。输入 <code>127.0.0.1</code> 和端口 <code>8080</code>，也可以点「选择端口」按程序查找。
+    </td>
+    <td width="50%" valign="top">
+      <strong>02　选点保存</strong>
+      <p><a href=".github/assets/readme/screenshots/node.png"><img src=".github/assets/readme/screenshots/node.png" width="100%" alt="普通创建模式下选择账户和杭州节点"></a></p>
+      外网端口选「随机分配」，节点来源选「普通创建（选择节点）」。选好账户和支持 TCP 的在线节点，点「保存」。
+    </td>
+  </tr>
+</table>
 
-## 调度、DNS 和日常运维
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>03　启动隧道</strong>
+      <p><a href=".github/assets/readme/screenshots/saved.png"><img src=".github/assets/readme/screenshots/saved.png" width="100%" alt="已保存的文档预览隧道与启动按钮"></a></p>
+      保存后只生成本地配置。在「本软件创建的隧道」找到「文档预览」，点卡片右下角的「启动」。
+    </td>
+    <td width="50%" valign="top">
+      <strong>04　复制地址</strong>
+      <p><a href=".github/assets/readme/screenshots/running.png"><img src=".github/assets/readme/screenshots/running.png" width="100%" alt="运行中的隧道及其公网入口"></a></p>
+      等状态变为「运行中」，复制箭头右侧的地址。图中为 <code>hz.example.net:32080</code>，请使用自己卡片上的地址。
+    </td>
+  </tr>
+</table>
 
-| 功能 | 用法与行为 |
-| --- | --- |
-| 节点优选 | 手动选择或用正则匹配节点。速度模式按多轮 TCPing / Ping 的中位数选点，默认优先高级节点。实时和历史结果合并同一服务商的相同节点，展开可查看每个账户的资格、延迟与排除原因。 |
-| 故障与流量 | 规则可启用定时优选和存活检测。设置剩余流量阈值后，调度隧道会尝试切换账户，固定节点无法切换时会停止。阈值设为 `0` 可关闭流量保护。 |
-| 编辑与重启 | 原地重启保留远端绑定。调度隧道可以重新优选并重启。编辑 HTTP/HTTPS 会停止并重建远端隧道，更换域名时清理旧域名的受管记录，保留手工和共享记录。 |
-| DNS 管理 | 支持 Cloudflare、阿里云 DNS / ESA、腾讯云 DNSPod、传统 DNSPod Token 和华为云 DNS。可在「解析记录」查看和管理记录。 |
-| 服务状态 | HTTP/HTTPS 优先使用缓存的节点地址测活。DNS 默认每 60 秒独立检查，支持自定义解析服务器。开启代理时只能确认域名可解析。手动刷新可单独检查 DNS 或节点，不触发自动切换。UDP 仅显示运行状态。 |
-| 仪表盘与通知 | 查看最近 7 天流量、TCP 连接数和进程速率。可通过 Server 酱、PushPlus 订阅启动和优选结果。 |
-| 客户端更新 | 在「frpc 依赖下载」安装、更新或移除核心。「设置 → GitHub 下载」可切换直连、预设或自定义 HTTPS 下载源。请只使用可信下载源。 |
+**验证访问**　手机关闭 Wi-Fi，用移动网络打开 `http://` 加上刚复制的地址，确认显示同一张网页。失败时查看[节点状态](.github/assets/readme/screenshots/check.png)和[启动日志](.github/assets/readme/screenshots/tcp-log.png)。
+
+**结束演示**　点「停止」，再关闭测试网页进程。停止会保留远端绑定，删除测试隧道才能释放相应配额。
+
+## 功能图解
+
+点击截图查看原图。下方的「文档站」示例将 `127.0.0.1:8443` 绑定到 `guide.example.com`，用「华东低延迟」规则选点。
+
+### 账户与隧道
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>服务商账户</strong>
+      <p><a href=".github/assets/readme/screenshots/providers.png"><img src=".github/assets/readme/screenshots/providers.png" width="100%" alt="三个账户的流量曲线和配额"></a></p>
+      对比不同账户的可用流量、隧道配额和用户组。打开详情可核对实名状态和节点支持的协议。
+    </td>
+    <td width="50%" valign="top">
+      <strong>frpc 依赖下载</strong>
+      <p><a href=".github/assets/readme/screenshots/frp.png"><img src=".github/assets/readme/screenshots/frp.png" width="100%" alt="三个服务商的客户端安装与版本状态"></a></p>
+      按服务商检查客户端版本，安装缺少的核心。更新或移除前先停止使用该核心的进程。
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>隧道管理</strong>
+      <p><a href=".github/assets/readme/screenshots/tunnels.png"><img src=".github/assets/readme/screenshots/tunnels.png" width="100%" alt="本地隧道和服务商原有隧道分区"></a></p>
+      上方管理本地创建的隧道，点卡片查看绑定详情。下方按账户列出服务商原有隧道，可以独立启停。
+    </td>
+    <td width="50%" valign="top">
+      <strong>隧道详情</strong>
+      <p><a href=".github/assets/readme/screenshots/detail.png"><img src=".github/assets/readme/screenshots/detail.png" width="100%" alt="隧道详情侧栏与进程信息"></a></p>
+      点开「文档站」，核对内网目标、域名和当前进程。换节点后，可以在这里确认实际绑定。
+    </td>
+  </tr>
+</table>
+
+同一实例同时运行一个受管隧道组。通过[节点或端口跟随](.github/assets/readme/screenshots/follow.png)关联的 TCP、UDP 隧道可以一起运行。停止任一成员会停止整组，勾选「程序启动时自动启动」可在下次运行时尝试恢复。
+
+### 节点调度与优选
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>规则管理</strong>
+      <p><a href=".github/assets/readme/screenshots/rules.png"><img src=".github/assets/readme/screenshots/rules.png" width="100%" alt="自动匹配和手动选点两种规则"></a></p>
+      手选候选节点或用正则匹配。可以分别设置定时优选和存活检测，在隧道表单里选择要用的规则。
+    </td>
+    <td width="50%" valign="top">
+      <strong>重启与重新优选</strong>
+      <p><a href=".github/assets/readme/screenshots/restart.png"><img src=".github/assets/readme/screenshots/restart.png" width="100%" alt="文档站的重启下拉菜单"></a></p>
+      原地重启保留远端绑定。要让新规则立即生效，在调度隧道的重启菜单选「重新优选并重启」。
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>多账户选点</strong>
+      <p><a href=".github/assets/readme/screenshots/selector.png"><img src=".github/assets/readme/screenshots/selector.png" width="100%" alt="按地区分组的多账户候选节点"></a></p>
+      按服务商账户和地区缩小范围。同一服务商的相同节点合并为一行，展开可看每个账户的情况。
+    </td>
+    <td width="50%" valign="top">
+      <strong>优选结果</strong>
+      <p><a href=".github/assets/readme/screenshots/selections.png"><img src=".github/assets/readme/screenshots/selections.png" width="100%" alt="各轮延迟、最终选点和排除列表"></a></p>
+      速度模式比较多轮 Ping 或 TCPing 的中位数。图中杭州节点三轮为 16、18、17 ms，中位数为 17 ms。排除项收在末尾。
+    </td>
+  </tr>
+</table>
+
+### 域名与解析
+
+在「域名管理」中添加托管区域并检查权限。然后[新建 HTTPS 隧道](.github/assets/readme/screenshots/https.png)，将内网目标设为 `127.0.0.1:8443`，选择绑定域名 `example.com`，子域名填 `guide`。启动后在「解析记录」核对目标。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>域名管理</strong>
+      <p><a href=".github/assets/readme/screenshots/verify.png"><img src=".github/assets/readme/screenshots/verify.png" width="100%" alt="托管区域的访问权限检查结果"></a></p>
+      添加托管区域后点「检查权限」，确认能读取区域和修改记录，再为 HTTP 或 HTTPS 隧道开启自动同步。
+    </td>
+    <td width="50%" valign="top">
+      <strong>解析记录</strong>
+      <p><a href=".github/assets/readme/screenshots/records.png"><img src=".github/assets/readme/screenshots/records.png" width="100%" alt="自动同步的 CNAME 和手动记录"></a></p>
+      自动同步的记录置顶。图中 <code>guide</code> 的 CNAME 随节点更新，<code>static</code> 和 <code>images</code> 由用户手动管理。
+    </td>
+  </tr>
+</table>
+
+支持 Cloudflare、阿里云 DNS / ESA、腾讯云 DNSPod、传统 DNSPod Token 和华为云 DNS。编辑 HTTP/HTTPS 隧道会停止并重建远端隧道。更换域名时只清理旧域名下不再使用的受管记录，保留手动记录和共享记录。
+
+### 监控与设置
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>仪表盘</strong>
+      <p><a href=".github/assets/readme/screenshots/dashboard.png"><img src=".github/assets/readme/screenshots/dashboard.png" width="100%" alt="七天流量与实时连接统计"></a></p>
+      点击账户名筛选近 7 天的流量曲线。下方显示运行中的隧道、TCP 连接数和 frpc 进程实时速率。
+    </td>
+    <td width="50%" valign="top">
+      <strong>设置</strong>
+      <p><a href=".github/assets/readme/screenshots/settings.png"><img src=".github/assets/readme/screenshots/settings.png" width="100%" alt="主题、启动确认与 GitHub 下载设置"></a></p>
+      调整外观和启动成功判定。GitHub 下载默认直连，也可选择预设源或自定义可信的 HTTPS 前缀。
+    </td>
+  </tr>
+</table>
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>服务状态</strong>
+      <p><a href=".github/assets/readme/screenshots/status.png"><img src=".github/assets/readme/screenshots/status.png" width="100%" alt="节点连通性、DNS 同步和最近心跳"></a></p>
+      HTTP/HTTPS 优先用缓存的节点地址测活，单独显示 DNS 同步状态。启用代理后只能确认域名能否解析。UDP 仅显示进程状态。
+    </td>
+    <td width="50%" valign="top">
+      <strong>DNS 检查与流量保护</strong>
+      <p><a href=".github/assets/readme/screenshots/limits.png"><img src=".github/assets/readme/screenshots/limits.png" width="100%" alt="自定义 DNS 和剩余流量阈值设置"></a></p>
+      自定义 DNS 服务器和检查间隔，默认每 60 秒一次。设置剩余流量阈值，达到阈值时调度隧道尝试切换账户。
+    </td>
+  </tr>
+</table>
+
+点「[立即刷新](.github/assets/readme/screenshots/refresh.png)」可单独检查 DNS 或节点，不会触发自动切换。高级节点默认优先。剩余流量达到阈值时，无法切换的固定节点隧道会停止。将阈值设为 `0` 可关闭流量保护。
+
+### 通知与排查
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>推送渠道</strong>
+      <p><a href=".github/assets/readme/screenshots/notifications.png"><img src=".github/assets/readme/screenshots/notifications.png" width="100%" alt="两个推送渠道的事件订阅"></a></p>
+      通过 Server 酱或 PushPlus 分别订阅启动成功和节点优选结果。保存后可发送测试推送。
+    </td>
+    <td width="50%" valign="top">
+      <strong>日志</strong>
+      <p><a href=".github/assets/readme/screenshots/logs.png"><img src=".github/assets/readme/screenshots/logs.png" width="100%" alt="文档站进程的启动日志"></a></p>
+      选择隧道进程，查找 <code>start proxy success</code> 等启动确认消息。系统事件和前端请求可以分别查看。
+    </td>
+  </tr>
+</table>
 
 ## 配置、备份与排查
+
+<details>
+<summary>环境变量与数据目录</summary>
 
 相对路径以启动程序时的工作目录为准。可在启动前设置环境变量。
 
@@ -66,9 +249,15 @@ frpc-go 把多个服务商的账户、节点和隧道放在一个本地网页中
 | `FRPC_LOLIAFRP_CLIENT_ID`、`FRPC_LOLIAFRP_CLIENT_SECRET` | LoliaFrp OAuth2 应用配置。公共客户端只需 Client ID |
 | `VITE_API_BASE_URL` | 前端构建期变量，发布包使用同源 `/api` |
 
+</details>
+
 - **控制台更新**　程序启动后及每 6 小时检查 GitHub 正式版。默认弹窗提醒，可选择「稍后再说」或「更新并重启」。在「设置 → 控制台更新」可手动检查，或开启默认关闭的自动更新。开启后，即使浏览器关闭，后台检查到新版也会安装并重启。重启会中断隧道，请提前备份数据并确认自启动设置。
 - **下载与恢复**　「设置 → GitHub 下载」可选直连、gh-proxy 等预设源或自定义 HTTPS 前缀。仅安装包使用加速源，版本信息和 SHA-256 校验值需要直连 GitHub。更新会在标准发布目录中备份并替换程序、`VERSION` 和 `frontend/dist`，保留 `data/`。确认新版正常后可删除 `.frpc-go-backup-*`。如需恢复，请停服后从备份还原以上三项。
 - **手动升级**　源码、自定义前端目录或无写入权限的部署请手动升级。先退出程序，完整备份 `data/` 和自定义数据路径。解压新版本后保留原数据目录，同时更新程序、`VERSION` 和 `frontend/dist`。从早期开发版升级可能需要重新创建调度规则。
+
+### 常见问题
+
+- **外网打不开网页**　先在控制台主机访问内网目标，再核对隧道的运行状态和当前公网端口。用手机移动网络测试，确认协议与实际服务一致。
 - **无延迟或端口列表**　Ping 依赖系统命令，无法使用时可选 TCPing。端口枚举和连接数依赖系统 `netstat` 的可用性及输出格式，读取失败时可手动输入内网端口。
 - **DNS 未同步**　先核对目标记录、代理模式和 DNS 检查服务器，再在卡片上点「立即刷新」。TCPing 成功只说明端口可连接，仍需单独确认应用响应和 HTTPS 证书。
 
