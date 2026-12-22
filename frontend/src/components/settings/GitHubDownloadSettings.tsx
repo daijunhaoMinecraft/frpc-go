@@ -59,7 +59,7 @@ function DownloadForm({ initial }: { initial: Settings }) {
   return (
     <form className="settings-form" onChange={() => { setSuccess(false); setError('') }}
       onSubmit={(event) => { event.preventDefault(); void save() }}>
-      <Field label="GitHub 下载方式" hint="仅影响从 GitHub 安装、补装或更新 frpc 的下载地址。">
+      <Field label="GitHub 下载方式" hint="用于 frpc-go 更新包和服务商的 GitHub 客户端下载。版本信息和校验值始终从官方来源获取。">
         <RadioGroup layout="horizontal" value={mode} disabled={busy}
           onChange={(_, data) => setMode(data.value === 'mirror' ? 'mirror' : 'direct')}>
           <Radio value="direct" label="直接下载" />

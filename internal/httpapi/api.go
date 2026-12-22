@@ -249,6 +249,9 @@ func (a *API) updateSettings(c *gin.Context) {
 		abortError(c, http.StatusBadRequest, "invalid_json", "请求体必须是合法的 JSON，且不能包含未知字段")
 		return
 	}
+	if (req.AutoUpdate != nil || req.GitHubDownloadMode != nil || req.GitHubDownloadSource != nil) && !allowUpdateWrite(c) {
+		return
+	}
 	settings, err := a.store.UpdateSettings(req)
 	if err != nil {
 		a.respondStoreError(c, err)

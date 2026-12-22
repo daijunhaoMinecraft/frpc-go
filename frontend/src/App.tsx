@@ -1,5 +1,7 @@
 import { useState } from 'react'
 
+import { AppUpdateDialog } from './components/settings/AppUpdateDialog'
+import { useAppUpdate } from './hooks/useAppUpdate'
 import { Sidebar } from './components/Sidebar'
 import { useAppNavigation } from './hooks/useAppNavigation'
 import type { AppView } from './navigation'
@@ -18,6 +20,7 @@ import { TunnelPage } from './pages/TunnelPage'
 import './styles/app-shell.css'
 
 function App() {
+  const update = useAppUpdate()
   const { view, navigate } = useAppNavigation()
   // 已访问过的页面保持挂载，切换导航时只隐藏，回到页面时保留滚动位置、表单和已加载数据。
   const [mountedViews, setMountedViews] = useState<ReadonlySet<AppView>>(
@@ -33,6 +36,7 @@ function App() {
 
   return (
     <div className="app-shell">
+      <AppUpdateDialog update={update} />
       <Sidebar active={view} onNavigate={navigate} />
 
       <div className="app-main">
@@ -109,7 +113,7 @@ function App() {
           )}
           {isMounted('settings') && (
             <div className="app-page" hidden={!isActive('settings')}>
-              <SettingsPage />
+              <SettingsPage update={update} />
             </div>
           )}
         </main>

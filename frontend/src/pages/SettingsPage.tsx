@@ -7,6 +7,8 @@ import {
 } from '@fluentui/react-icons'
 
 import { PageHeader } from '../components/PageHeader'
+import type { AppUpdate } from '../hooks/useAppUpdate'
+import { AppUpdateSettings } from '../components/settings/AppUpdateSettings'
 import { AboutSettings } from '../components/settings/AboutSettings'
 import { AppearanceSettings } from '../components/settings/AppearanceSettings'
 import { DNSCheckSettings } from '../components/settings/DNSCheckSettings'
@@ -15,7 +17,7 @@ import { RuntimeSettings } from '../components/settings/RuntimeSettings'
 import { TrafficThresholdSettings } from '../components/settings/TrafficThresholdSettings'
 import '../styles/settings.css'
 
-export function SettingsPage() {
+export function SettingsPage({ update }: { update: AppUpdate }) {
   return (
     <section className="settings-page">
       <PageHeader title="设置" />
@@ -43,7 +45,10 @@ export function SettingsPage() {
             <TrafficThresholdSettings />
           </section>
         </div>
-        <AboutSettings />
+        <div className="settings-controls">
+          <AppUpdateSettings update={update} />
+          <AboutSettings />
+        </div>
       </div>
     </section>
   )

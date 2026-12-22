@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- 控制台可从 GitHub 检查正式版，默认弹窗确认，也可启用后台自动更新。支持已有 GitHub 加速源、SHA-256 校验、旧版备份和重启。
+
 ## [0.1.0]
 
 首个跨平台发布包。解压后保留 `frontend/dist`，在解压目录中运行 `frpc-go`（Windows 为 `frpc-go.exe`），打开 <http://127.0.0.1:8050>。

@@ -262,3 +262,23 @@
   .theme-label svg { display: none; }
   .theme-label input { position: absolute; opacity: 0; width: 1px; }
 }
+
+.app-update-summary {
+  display: grid;
+  gap: 8px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.app-update-summary small {
+  color: var(--colorNeutralForeground3);
+}
+
+.app-update-notes {
+  max-height: 32vh;
+  overflow: auto;
+  white-space: pre-wrap;
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--colorNeutralBackground2);
+}

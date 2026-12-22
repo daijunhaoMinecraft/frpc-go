@@ -9,7 +9,7 @@
 | 隧道创建、编辑、分组、端口、节点切换 | [资源标识与状态](#资源标识与状态) · [隧道与节点规则](#隧道与节点规则) · [隧道扩展选项](#隧道扩展选项) · [隧道详情](#隧道详情) |
 | 延迟、故障、DNS 和通知 | [优选结果](#优选结果) · [服务状态](#服务状态) · [DNS 与解析记录](#dns-与解析记录) · [启动确认与推送](#启动确认与推送) · [推送渠道](#推送渠道) · [日志](#日志) |
 | 修改数据库、增加适配器或接口 | [SQLite 与凭据](#sqlite-与凭据) · [扩展与兼容](#扩展与兼容) · [接口契约](#接口契约) · [常用 API](#常用-api) |
-| 本地复现、提交前验证、发布 | [构建与运行](#构建与运行) · [开发与验收](#开发与验收) · [交付与发布](#交付与发布) |
+| 本地复现、提交前验证、发布 | [构建与运行](#构建与运行) · [开发与验收](#开发与验收) · [控制台更新](#控制台更新) · [交付与发布](#交付与发布) |
 
 ## 项目边界
 
@@ -43,6 +43,7 @@ frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/di
 | `internal/tunnels` | 受管隧道生命周期、部署组、恢复、流量保护、节点过滤、多轮 Ping / TCPing、优选记录和详情聚合 |
 | `internal/provider` | 服务商目录、通用 DTO（含账户资料）、隧道部署与进程控制接口 |
 | `internal/openfrp` / `internal/sakurafrp` / `internal/loliafrp` | 各服务商的授权、节点、远端隧道、客户端下载清单与启动参数 |
+| `internal/update` | 控制台自身的版本检查、发布包校验、安装、备份和重启。与服务商 frpc 客户端更新分开管理。 |
 | `internal/frpc` | 共用 frpc 下载、解包、运行和日志缓冲 |
 | `internal/dns` | DNS 凭据校验、区域定位、预检、手动记录和自动同步，分派 Cloudflare、阿里云 DNS / ESA、腾讯云 / 传统 DNSPod、华为云 DNS |
 | `internal/cloudflare` | Cloudflare 区域、Token 权限检查、记录操作与目标地址识别 |
@@ -85,6 +86,7 @@ frpc-go 是本地 frp 控制台。Go 1.27 与 Gin 提供 `/api` 及 `frontend/di
 | `rules.Service.Run` | 每秒检查到期规则。候选获取超时 1 分钟，刷新失败后按 5 分钟重试。保留可用的旧快照，避免用缺失账户的部分结果覆盖整个规则。 |
 | `tunnels.Service.Run` | 启动时处理自启动组，每秒检查活动组，按计划复查，失败重试间隔 1 分钟，部署上下文最长 4 分钟。剩余流量检查间隔 1 分钟。 |
 | `monitor.Service.Run` | TCPing 与 DNS 两个独立循环先立即检查，再每秒选择到期项目。实际探测间隔由各自计划决定。 |
+| `update.Service.Run` | 启动 3 秒后首次检查正式版，此后每 6 小时检查一次。定时检查、手动检查和安装共用一个串行队列。 |
 | `telemetry.Service.Run` | 每秒按进程采样。仪表盘查询使用约 900 毫秒的连接数缓存。采样失败不等于隧道离线。 |
 
 ## 资源标识与状态
@@ -324,7 +326,7 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 
 ## 接口契约
 
-- 路由注册集中在 `internal/httpapi/api.go` 的 `New`。统一前缀 `/api`，请求体上限 1 MiB，结构体 JSON 绑定拒绝未知字段。跨端使用 camelCase，服务商节点及隧道 ID 以字符串传递。可选字段需区分省略、空值和显式 `false`。
+- 通用路由在 `internal/httpapi/api.go` 的 `New` 中注册。控制台更新路由由 `main.go` 调用 `httpapi.RegisterUpdates` 注册。统一前缀 `/api`，请求体上限 1 MiB，结构体 JSON 绑定拒绝未知字段。跨端使用 camelCase，服务商节点及隧道 ID 以字符串传递。可选字段需区分省略、空值和显式 `false`。
 - 创建资源通常返回 201 和 `Location`。删除等无正文成功响应使用 204，前端按 `undefined` 处理。错误结构为 `{"error":{"code":"…","message":"…"}}`。使用 `errors.As` 解析类型，包装时保留错误链。
 - 常见映射为 400 无效 JSON 或校验失败，401 上游授权失败，404 资源缺失，405 方法不支持，409 业务冲突，429 上游限流，502 上游调用异常，500 未分类错误。上游授权失败与控制台本身的访问控制是两个概念。
 - `frontend/src/api/client.ts` 的 `rawRequest` 统一处理网络中断、错误响应、空响应及解析失败。`ApiRequestError` 保留状态码和错误码。新增接口同时维护 `types.ts`，避免页面自行拼接后端地址或根据中文错误文案判断业务分支。
@@ -341,7 +343,9 @@ DNS 托管操作与解析测活分开。`internal/dns` 和 `internal/cloudflare`
 | `/local-ports` | `GET` 读取当前计算机 TCP/UDP 监听端口，包含监听地址、端口、PID 和进程名，供隧道表单快速填充内网端口 |
 | `/clients`、`/clients/:kind` | `GET` 查看各家客户端。`POST` 下载核心。`DELETE` 删除已停止的客户端和版本清单 |
 | `/clients/:kind/release`、`/clients/:kind/update` | `GET` 检查服务商客户端最新版本、下载地址和是否可更新。`POST` 更新对应核心 |
-| `/settings` | `GET` 读取设置，`PATCH` 更新主题、`startupPattern`、`githubDownloadMode`（`direct` 或 `mirror`）、`githubDownloadSource`（HTTPS 前缀）、`preferPremiumNodes`（默认 `true`）、`trafficThresholdMiB`（账户剩余流量阈值，`0` 关闭）、`dnsCheckServer`（空字符串使用系统 DNS）及 `dnsCheckIntervalSeconds`（1–86400，默认 60）。旧版 `serverChanEnabled` / `serverChanSendKey` 字段保留兼容，界面已迁移到推送渠道 |
+| `/settings` | `GET` 读取设置，`PATCH` 更新主题、`startupPattern`、`autoUpdate`（控制台自动更新，默认关闭）、`githubDownloadMode`（`direct` 或 `mirror`）、`githubDownloadSource`（HTTPS 前缀）、`preferPremiumNodes`（默认 `true`）、`trafficThresholdMiB`（账户剩余流量阈值，`0` 关闭）、`dnsCheckServer`（空字符串使用系统 DNS）及 `dnsCheckIntervalSeconds`（1–86400，默认 60）。旧版 `serverChanEnabled` / `serverChanSendKey` 字段保留兼容，界面已迁移到推送渠道 |
+| `/update` | `GET` 查询当前版本、最新正式版、检查时间、可用性、手动升级原因、错误和阶段。阶段为 `idle`、`checking`、`installing` 或 `restarting`。 |
+| `/update/check`、`/update/install` | `POST` 手动检查或安装。安装只接受已检查的版本，如 `{"version":"0.2.0"}`。202 表示已受理，轮询状态确认结果。任务冲突或版本已变化返回 409。 |
 | `/settings/notifications/test` | `POST` 用旧版保存的 SendKey 发送一条测试消息，仅为兼容保留 |
 | `/notification-kinds` | `GET` 支持的推送渠道类型：类型标识、显示名称、密钥标签与说明（Server 酱 / PushPlus），供前端渲染类型选择 |
 | `/notification-channels`、`/notification-channels/:id` | `GET` 列出推送渠道。`POST` 新建（`kind` + Server 酱 SendKey 或 PushPlus Token + 事件）。`PATCH` 更新名称、启用状态、订阅事件或替换 / 移除密钥。`DELETE` 删除渠道 |
@@ -481,6 +485,14 @@ git diff --cached --check
 - **隧道**　用模拟服务记录调用顺序。分别验证新建后启动、原地重启、重新优选、编辑 HTTP/HTTPS、换域名、端口跟随和停止单条原有隧道。主动制造失败时检查本地绑定、进程及远端记录的最终状态。
 - **状态**　将进程启动、节点可达和 DNS 同步分别模拟。确认延迟为 0 时仍视为成功，无数据与失败值分别呈现。手动仅刷新 DNS 时不增加 TCPing 历史；仅刷新节点时不触发自动重选。
 - **定位故障**　页面打不开先核对监听地址、`/api/health`、工作目录及网页构建地址。进程停在启动中时核对当前进程日志和确认正则。没有候选时查看规则快照、服务商权限、端口范围、流量和逐账户排除原因。看到 DNS 未同步时分别验证托管记录、代理模式和选定解析服务器。
+
+## 控制台更新
+
+- 在「设置 → 控制台更新」检查版本。默认提示用户确认，「稍后再说」在当前页面会话内忽略该版本。手动检查只展示结果。开启 `autoUpdate` 后，后台定时检查可直接安装并重启，即使浏览器已关闭。重启会中断隧道，恢复仍遵循自启动设置。
+- 更新写请求及修改自动更新、GitHub 下载方式或下载源的请求经过 `allowUpdateWrite` 跨来源检查。开发时允许本机 Vite 默认端口 5173。此检查不提供用户身份验证。服务端只从指定仓库选择更高的正式版本，不接受前端传入的包地址、路径或摘要。
+- 版本与 SHA-256 摘要来自 GitHub，缺少附件摘要时读取官方 `SHA256SUMS`。只有压缩包允许经过配置的 HTTPS 下载源。修改发布脚本时同步检查 `internal/update/github.go` 的文件命名、ARM 映射和 `archive.go` 的解包白名单。
+- 原地更新仅支持标准发布目录。校验摘要、解包路径、大小、网页、版本文件和新程序的 `--version` 后，备份并替换可执行文件、`frontend/dist` 和 `VERSION`，保留数据。关闭 HTTP、后台任务、适配器与数据库后再启动新版。替换失败或重新启动命令失败时尝试还原。新版进程启动后的运行故障需停服并从 `.frpc-go-backup-*` 手动恢复这三项。
+- 使用 `go test ./internal/update ./internal/httpapi ./internal/store` 和 `npm test --prefix frontend` 验证正式版筛选、异常归档、摘要不匹配、回滚、请求限制、设置持久化和弹窗行为。安装演练使用临时发布目录，避免替换正在使用的程序。
 
 ## 交付与发布
 

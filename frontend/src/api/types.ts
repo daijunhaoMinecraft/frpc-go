@@ -494,7 +494,20 @@ export interface TunnelOptions {
   extra?: string
 }
 
+export interface AppUpdateStatus {
+  manualReason?: string
+  current: string
+  latest?: string
+  notes?: string
+  available: boolean
+  autoUpdate: boolean
+  phase: 'idle' | 'checking' | 'installing' | 'restarting'
+  error?: string
+  checkedAt?: string
+}
+
 export interface Settings {
+  autoUpdate: boolean
   githubDownloadMode: 'direct' | 'mirror'
   githubDownloadSource: string
   preferPremiumNodes: boolean

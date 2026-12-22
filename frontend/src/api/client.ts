@@ -1,4 +1,5 @@
 import type {
+  AppUpdateStatus,
   ClientRelease,
   ClientRuntime,
   DomainZone,
@@ -173,7 +174,13 @@ export function getErrorMessage(error: unknown): string {
 }
 
 export const api = {
+  update: {
+    status: () => request<AppUpdateStatus>('/update'),
+    check: () => postJSON<AppUpdateStatus>('/update/check', {}),
+    install: (version: string) => postJSON<AppUpdateStatus>('/update/install', { version }),
+  },
   settings: {
+    setAutoUpdate: (autoUpdate: boolean) => patchJSON<Settings>('/settings', { autoUpdate }),
     get: () => request<Settings>('/settings'),
     setTheme: (theme: ThemeMode) => patchJSON<{ theme: ThemeMode }>('/settings', { theme }),
     setStartupPattern: (startupPattern: string) => patchJSON<Settings>('/settings', { startupPattern }),

@@ -397,6 +397,9 @@ func (s *Store) UpdateSettings(req model.UpdateSettingsRequest) (model.Settings,
 	defer s.mu.Unlock()
 	settings := s.settings
 	key := s.serverChanKey
+	if req.AutoUpdate != nil {
+		settings.AutoUpdate = *req.AutoUpdate
+	}
 	if req.GitHubDownloadMode != nil {
 		switch *req.GitHubDownloadMode {
 		case "direct", "mirror":

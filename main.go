@@ -28,6 +28,7 @@ import (
 	"frpc-go/internal/store"
 	"frpc-go/internal/telemetry"
 	"frpc-go/internal/tunnels"
+	"frpc-go/internal/update"
 )
 
 const (
@@ -69,6 +70,8 @@ func main() {
 	if err != nil {
 		logger.Fatalf("打开 SQLite 数据库失败: %v", err)
 	}
+	updates := update.New(version, distDir, data.Settings, logger)
+	defer updates.RestartIfReady()
 	defer data.Close()
 	openFrpService, err := openfrp.New(openfrp.Config{
 		DataDir:       openFrpDir,
@@ -114,6 +117,7 @@ func main() {
 	monitorService.SetUnhealthyHandler(tunnelService.HandleLivenessFailure)
 	telemetryService := telemetry.New(data, providers)
 	router := httpapi.New(data, logger, distDir, providers, ruleService, tunnelService, telemetryService)
+	httpapi.RegisterUpdates(router, updates)
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		logger.Fatalf("HTTP 服务启动失败: %v", err)
@@ -130,6 +134,7 @@ func main() {
 	}
 
 	var workers sync.WaitGroup
+	workers.Go(func() { updates.Run(ctx, stop) })
 	workers.Go(func() {
 		ruleService.Run(ctx)
 	})

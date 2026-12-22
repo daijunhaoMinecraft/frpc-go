@@ -8,7 +8,7 @@ import (
 
 func TestGitHubSourceSettings(t *testing.T) {
 	data, path := openTestStore(t)
-	if s := data.Settings(); s.GitHubDownloadMode != "direct" || s.GitHubDownloadSource != "https://gh-proxy.com/" {
+	if s := data.Settings(); s.AutoUpdate || s.GitHubDownloadMode != "direct" || s.GitHubDownloadSource != "https://gh-proxy.com/" {
 		t.Fatalf("默认值错误 %+v", s)
 	}
 	mode := "mirror"
@@ -17,8 +17,9 @@ func TestGitHubSourceSettings(t *testing.T) {
 			t.Errorf("不应接受 %q", source)
 		}
 	}
+	auto := true
 	source := " https://example.org/download/// "
-	if _, err := data.UpdateSettings(model.UpdateSettingsRequest{GitHubDownloadMode: &mode, GitHubDownloadSource: &source}); err != nil {
+	if _, err := data.UpdateSettings(model.UpdateSettingsRequest{GitHubDownloadMode: &mode, GitHubDownloadSource: &source, AutoUpdate: &auto}); err != nil {
 		t.Fatal(err)
 	}
 	if err := data.Close(); err != nil {
@@ -29,7 +30,11 @@ func TestGitHubSourceSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer next.Close()
-	if s := next.Settings(); s.GitHubDownloadMode != "mirror" || s.GitHubDownloadSource != "https://example.org/download/" {
+	if s := next.Settings(); !s.AutoUpdate || s.GitHubDownloadMode != "mirror" || s.GitHubDownloadSource != "https://example.org/download/" {
 		t.Fatalf("保存设置后重载失败 %+v", s)
+	}
+	auto = false
+	if s, err := next.UpdateSettings(model.UpdateSettingsRequest{AutoUpdate: &auto}); err != nil || s.AutoUpdate || s.GitHubDownloadMode != "mirror" {
+		t.Fatalf("关闭自动更新失败: %+v %v", s, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 )
 
 type Settings struct {
+	AutoUpdate              bool   `json:"autoUpdate"`
 	GitHubDownloadMode      string `json:"githubDownloadMode"`
 	GitHubDownloadSource    string `json:"githubDownloadSource"`
 	PreferPremiumNodes      bool   `json:"preferPremiumNodes"`
@@ -22,6 +23,7 @@ type Settings struct {
 }
 
 type UpdateSettingsRequest struct {
+	AutoUpdate              *bool   `json:"autoUpdate"`
 	GitHubDownloadMode      *string `json:"githubDownloadMode"`
 	GitHubDownloadSource    *string `json:"githubDownloadSource"`
 	PreferPremiumNodes      *bool   `json:"preferPremiumNodes"`
