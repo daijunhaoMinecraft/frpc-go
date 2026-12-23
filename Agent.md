@@ -448,7 +448,7 @@ go run .
 
 ### 运行配置
 
-HTTP 服务同时提供控制台和 API。OpenFrp 支持 Authorization 和浏览器授权。SakuraFrp 使用访问密钥登录。LoliaFrp 仅支持 OAuth2 设备授权：用户在 LoliaFrp 面板创建 OAuth2 应用（public 类型即可）后填写 Client ID，或由后端环境变量提供，授权页展示用户码并在浏览器确认。各家核心分别安装到自己的数据目录。OpenFrp 从官方发布包只提取 frpc 文件，SakuraFrp 下载官方清单指定的独立 frpc 文件并校验大小与 MD5，LoliaFrp 从 GitHub Release 下载对应平台压缩包并校验清单中的 SHA256。
+HTTP 服务同时提供控制台和 API。OpenFrp 支持 Authorization 和浏览器授权。SakuraFrp 使用访问密钥登录。LoliaFrp 仅支持 OAuth2 设备授权：默认使用内置 public Client ID `ft9t1cgeboc2j0sl`，可由 `FRPC_LOLIAFRP_CLIENT_ID` 覆盖，也可在添加账户时输入自建应用的 Client ID。授权页展示用户码并在浏览器确认。各家核心分别安装到自己的数据目录。OpenFrp 从官方发布包只提取 frpc 文件，SakuraFrp 下载官方清单指定的独立 frpc 文件并校验大小与 MD5，LoliaFrp 从 GitHub Release 下载对应平台压缩包并校验清单中的 SHA256。
 
 | 环境变量 | 默认值或用途 |
 | --- | --- |
@@ -463,7 +463,7 @@ HTTP 服务同时提供控制台和 API。OpenFrp 支持 Authorization 和浏览
 | `FRPC_SAKURAFRP_API_BASE` | `https://api.natfrp.com/v4` |
 | `FRPC_LOLIAFRP_DIR` | `data/loliafrp` |
 | `FRPC_LOLIAFRP_API_BASE` | `https://api.lolia.link/api/v1` |
-| `FRPC_LOLIAFRP_CLIENT_ID` | LoliaFrp OAuth2 应用 Client ID（public 类型即可；也可在前端授权时填写） |
+| `FRPC_LOLIAFRP_CLIENT_ID` | 默认内置 public Client ID `ft9t1cgeboc2j0sl`，自建应用可通过此项覆盖 |
 | `FRPC_LOLIAFRP_CLIENT_SECRET` | confidential OAuth2 应用的 Client Secret，可选 |
 | `VITE_API_BASE_URL` | 构建期设置。缺省时使用同源 `/api` |
 

@@ -92,13 +92,15 @@ Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三�
 
 ## 创建第一条隧道
 
+仪表盘首次打开会显示添加服务商账户、创建第一条隧道的引导。隧道表单先选协议与节点，再设置本机目标和公网访问端口，手机屏幕下也会分步显示。
+
 下面把一张测试网页通过 **TCP** 发布到公网，无需域名。先在运行控制台的电脑上打开 <http://127.0.0.1:8080/>，确认网页可以访问。没有现成网页时，可新建一个只含测试用 `index.html` 的目录，在该目录运行 `python -m http.server 8080 --bind 127.0.0.1`（需要 Python 3）。
 
 在「[服务商账户](#账户与隧道)」添加一个账户，然后打开「隧道管理 → 新建隧道」。
 
 - **OpenFrp**　使用浏览器授权或 Authorization，支持手动选点和规则调度。
 - **SakuraFrp**　使用访问密钥，支持手动选点和规则调度。
-- **LoliaFrp**　创建 OAuth2 应用，填写 Client ID 并完成设备授权。手动选点，创建后返回节点地址。
+- **LoliaFrp**　直接完成 OAuth2 设备授权即可，默认 Client ID 已内置。需要时可通过 `FRPC_LOLIAFRP_CLIENT_ID` 指定自建应用。手动选点，创建后返回节点地址。
 
 <table>
   <tr>
@@ -289,7 +291,8 @@ Windows、macOS 和 Linux 的 `amd64` / `arm64` 以及 Windows `386` 均有三�
 | `FRPC_DIST_DIR` | `frontend/dist`，出现前端未构建提示时检查此目录和 `index.html` |
 | `FRPC_DB_PATH` | `data/frpc-go.sqlite`，同一数据库只供一个后端实例使用 |
 | `FRPC_OPENFRP_DIR`、`FRPC_SAKURAFRP_DIR`、`FRPC_LOLIAFRP_DIR` | 分别为 `data/openfrp`、`data/sakurafrp`、`data/loliafrp` |
-| `FRPC_LOLIAFRP_CLIENT_ID`、`FRPC_LOLIAFRP_CLIENT_SECRET` | LoliaFrp OAuth2 应用配置。公共客户端只需 Client ID |
+| `FRPC_LOLIAFRP_CLIENT_ID` | LoliaFrp OAuth2 Client ID。默认使用内置的 public Client ID `ft9t1cgeboc2j0sl`，自定义应用可覆盖 |
+| `FRPC_LOLIAFRP_CLIENT_SECRET` | 仅 confidential OAuth2 应用需要；public 应用留空 |
 | `VITE_API_BASE_URL` | 前端构建期变量，发布包使用同源 `/api` |
 
 </details>

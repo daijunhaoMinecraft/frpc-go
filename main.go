@@ -104,7 +104,7 @@ func main() {
 	loliaService, err := loliafrp.New(loliafrp.Config{
 		DataDir:      loliaDir,
 		APIBaseURL:   os.Getenv("FRPC_LOLIAFRP_API_BASE"),
-		ClientID:     os.Getenv("FRPC_LOLIAFRP_CLIENT_ID"),
+		ClientID:     envOrDefault("FRPC_LOLIAFRP_CLIENT_ID", "ft9t1cgeboc2j0sl"),
 		ClientSecret: os.Getenv("FRPC_LOLIAFRP_CLIENT_SECRET"),
 		Providers:    data,
 		Logger:       logger,

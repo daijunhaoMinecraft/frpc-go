@@ -92,6 +92,8 @@ Commands work while the service runs. Enter the new password twice at the hidden
 
 ## Set up a tunnel
 
+On first visit, the dashboard guides you through adding a provider account and creating a tunnel. The tunnel form starts with the protocol and node, then asks for the local target and public port. It is split into steps on narrow screens.
+
 This example publishes a test page through **TCP** without a domain. Open <http://127.0.0.1:8080/> on the console host first. For a test page, create a directory containing only a sample `index.html`. In that directory, run `python -m http.server 8080 --bind 127.0.0.1` with Python 3.
 
 Add an account under [服务商账户](#accounts-and-tunnels) (Provider accounts), then open **隧道管理 → 新建隧道** (New tunnel).
@@ -289,7 +291,8 @@ Relative paths resolve from the working directory. Set these environment variabl
 | `FRPC_DIST_DIR` | `frontend/dist`. Check for `index.html` here if the console fails to load. |
 | `FRPC_DB_PATH` | `data/frpc-go.sqlite`. Use one server instance per database. |
 | `FRPC_OPENFRP_DIR`, `FRPC_SAKURAFRP_DIR`, `FRPC_LOLIAFRP_DIR` | `data/openfrp`, `data/sakurafrp` and `data/loliafrp`, respectively |
-| `FRPC_LOLIAFRP_CLIENT_ID`, `FRPC_LOLIAFRP_CLIENT_SECRET` | OAuth2 application settings. Public clients only need the client ID. |
+| `FRPC_LOLIAFRP_CLIENT_ID` | LoliaFrp OAuth2 client ID. Defaults to the built-in public client ID `ft9t1cgeboc2j0sl`, or set your own. |
+| `FRPC_LOLIAFRP_CLIENT_SECRET` | Only needed for confidential OAuth2 apps. Leave blank for public apps. |
 | `VITE_API_BASE_URL` | Frontend build-time setting. Release packages use same-origin `/api`. |
 
 </details>

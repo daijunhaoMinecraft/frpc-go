@@ -36,11 +36,11 @@ func (*Service) AuthMethods() []provider.AuthMethod {
 		ID:          "device",
 		Label:       "OAuth2 设备授权（推荐）",
 		Type:        "remote",
-		Description: "LoliaFrp 仅允许第三方应用通过 OAuth2 接入。请在 LoliaFrp 面板创建 OAuth2 应用（public 类型即可）并填写 Client ID，或由后端设置 FRPC_LOLIAFRP_CLIENT_ID；confidential 应用可通过 FRPC_LOLIAFRP_CLIENT_SECRET 提供密钥。",
+		Description: "LoliaFrp 使用 OAuth2 设备授权。默认使用 frpc-go 内置的 public Client ID，也可在后端设置 FRPC_LOLIAFRP_CLIENT_ID 覆盖；confidential 应用可通过 FRPC_LOLIAFRP_CLIENT_SECRET 提供密钥。",
 		Fields: []provider.AuthField{{
 			Name:        "client_id",
 			Label:       "OAuth Client ID",
-			Placeholder: "留空时使用 FRPC_LOLIAFRP_CLIENT_ID",
+			Placeholder: "默认使用 frpc-go Client ID，也可粘贴自定义 Client ID",
 		}},
 	}}
 }

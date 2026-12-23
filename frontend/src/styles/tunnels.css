@@ -776,3 +776,100 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* 隧道表单按连接方式、目标地址分步填写，保持端口组合在窄屏中可读。 */
+.tunnel-wizard {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 34px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 10px;
+  background: var(--colorNeutralBackground2);
+}
+
+.tunnel-wizard-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: var(--colorNeutralForeground3);
+}
+
+.tunnel-wizard-step > span:last-child {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tunnel-wizard-step strong {
+  color: inherit;
+  font-size: var(--fontSizeBase300);
+}
+
+.tunnel-wizard-step small {
+  color: var(--colorNeutralForeground3);
+  font-size: var(--fontSizeBase200);
+  line-height: 1.35;
+}
+
+.tunnel-wizard-step.is-current,
+.tunnel-wizard-step.is-complete {
+  color: var(--colorBrandForeground1);
+}
+
+.tunnel-wizard-number {
+  display: grid;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border: 1px solid var(--colorNeutralStroke2);
+  border-radius: 50%;
+  background: var(--colorNeutralBackground1);
+  font-size: var(--fontSizeBase200);
+  font-weight: var(--fontWeightSemibold);
+}
+
+.tunnel-wizard-step.is-current .tunnel-wizard-number,
+.tunnel-wizard-step.is-complete .tunnel-wizard-number {
+  border-color: var(--colorBrandStroke1);
+}
+
+.tunnel-wizard-connector {
+  height: 1px;
+  background: var(--colorNeutralStroke2);
+}
+
+.tunnel-wizard-hidden {
+  display: none;
+}
+
+.tunnel-editor [hidden] {
+  display: none !important;
+}
+
+@media (max-width: 560px) {
+  .tunnel-wizard {
+    grid-template-columns: minmax(0, 1fr) 18px minmax(0, 1fr);
+    gap: 6px;
+    padding: 10px;
+  }
+
+  .tunnel-wizard-step {
+    align-items: flex-start;
+    gap: 7px;
+  }
+
+  .tunnel-wizard-step small {
+    font-size: 11px;
+  }
+
+  .tunnel-wizard-number {
+    flex-basis: 24px;
+    width: 24px;
+    height: 24px;
+  }
+}

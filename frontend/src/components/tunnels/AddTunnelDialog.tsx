@@ -43,7 +43,7 @@ const useStyles = makeStyles({
   sectionDivider: { flex: '1 1 auto', height: '1px', backgroundColor: tokens.colorNeutralStroke3 },
   row: twoColumns,
   endpointRow: {
-    display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto minmax(92px, 0.5fr) auto',
+    display: 'grid', gridTemplateColumns: 'minmax(0, 1.25fr) auto minmax(112px, 0.75fr) auto',
     alignItems: 'center', gap: tokens.spacingHorizontalXS, minWidth: 0,
     '@media (max-width: 560px)': { gridTemplateColumns: 'minmax(0, 1fr) auto minmax(86px, 0.55fr)' },
   },
@@ -84,9 +84,9 @@ const useStyles = makeStyles({
   portMeta: { minWidth: 0, color: tokens.colorNeutralForeground3, fontSize: tokens.fontSizeBase200, overflowWrap: 'anywhere', whiteSpace: 'normal' },
   field: { minWidth: 0 },
   suffix: { minWidth: 0 },
-  portInputRow: { display: 'flex', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
+  portInputRow: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: tokens.spacingHorizontalS, minWidth: 0 },
   portInput: { flex: '1 1 auto', minWidth: 0 },
-  randomPortButton: { flex: '0 0 auto', whiteSpace: 'nowrap' },
+  randomPortButton: { flex: '0 0 auto', whiteSpace: 'nowrap', '@media (max-width: 560px)': { flex: '1 1 100%' } },
   optionGroup: { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: tokens.spacingVerticalM, minWidth: 0 },
   optionTitle: { fontSize: tokens.fontSizeBase300, fontWeight: tokens.fontWeightSemibold, color: tokens.colorNeutralForeground2 },
   optionChecks: {
@@ -108,6 +108,7 @@ interface AddTunnelDialogProps {
 export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, onOpenRules, onSaved }: AddTunnelDialogProps) {
   const classes = useStyles()
   const [protocol, setProtocol] = useState<TunnelProtocol>(tunnel?.protocol ?? 'tcp')
+  const [wizardStep, setWizardStep] = useState(0)
   const [ruleId, setRuleId] = useState(tunnel?.ruleId ?? '')
   const [nodeMode, setNodeMode] = useState<TunnelNodeMode>(
     tunnel
@@ -334,12 +335,23 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
           <DialogBody className={classes.body}>
             <DialogTitle>{tunnel ? '编辑隧道' : '新建隧道'}</DialogTitle>
             <DialogContent className={classes.content}>
+              <nav className="tunnel-wizard" aria-label="隧道设置步骤">
+                <div className={wizardStep === 0 ? 'tunnel-wizard-step is-current' : 'tunnel-wizard-step is-complete'}>
+                  <span className="tunnel-wizard-number">{wizardStep === 0 ? '1' : '✓'}</span>
+                  <span><strong>选择节点</strong><small>选择服务商账户或调度规则</small></span>
+                </div>
+                <span className="tunnel-wizard-connector" aria-hidden="true" />
+                <div className={wizardStep === 1 ? 'tunnel-wizard-step is-current' : 'tunnel-wizard-step'}>
+                  <span className="tunnel-wizard-number">2</span>
+                  <span><strong>配置目标与端口</strong><small>设置本机地址和公网访问</small></span>
+                </div>
+              </nav>
               {deploying && (
                 <div className="tunnel-editor-progress">
                   <LiveSelection deploying />
                 </div>
               )}
-              <section className={classes.section}>
+              <section className={classes.section} hidden={wizardStep === 0}>
                 <div className={classes.sectionHeader}>
                   <span className={classes.sectionTitle}>基础信息</span>
                   <span className={classes.sectionDivider} />
@@ -347,24 +359,6 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
                 <div className={classes.row}>
                   <Field className={classes.field} label="名称" required>
                     <Input name="name" defaultValue={tunnel?.name} placeholder="例如 家中 NAS" maxLength={80} required />
-                  </Field>
-                  <Field className={classes.field} label="协议" required>
-                    <Select value={protocol} onChange={(_, data) => {
-                      const nextProtocol = data.value as TunnelProtocol
-                      setProtocol(nextProtocol)
-                      if (nextProtocol !== 'tcp' && options.sakuraMuxProfile) {
-                        setOption({ sakuraMuxProfile: '', sakuraMuxKey: '' })
-                      }
-                      if (nextProtocol !== 'http' && nextProtocol !== 'https' && options.forceHttps) {
-                        setOption({ forceHttps: false })
-                      }
-                    }}>
-                      {protocols.map((option) => (
-                        <option key={option} value={option} disabled={option.startsWith('http') && domains.length === 0}>
-                          {option.toUpperCase()}{option.startsWith('http') && domains.length === 0 ? '（需添加域名）' : ''}
-                        </option>
-                      ))}
-                    </Select>
                   </Field>
                 </div>
                 <Field className={classes.field} label="内网目标" required>
@@ -402,7 +396,7 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
                 />
               </section>
 
-              <section className={classes.section}>
+              <section className={classes.section} hidden={wizardStep === 0}>
                 <div className={classes.sectionHeader}>
                   <span className={classes.sectionTitle}>公网访问</span>
                   <span className={classes.sectionDivider} />
@@ -505,11 +499,29 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
               ) : null}
               </section>
 
-              <section className={classes.section}>
+              <section className={classes.section} hidden={wizardStep !== 0}>
                 <div className={classes.sectionHeader}>
-                  <span className={classes.sectionTitle}>节点与调度</span>
+                  <span className={classes.sectionTitle}>连接方式</span>
                   <span className={classes.sectionDivider} />
                 </div>
+                <Field label="隧道协议" required>
+                  <Select value={protocol} onChange={(_, data) => {
+                    const nextProtocol = data.value as TunnelProtocol
+                    setProtocol(nextProtocol)
+                    if (nextProtocol !== 'tcp' && options.sakuraMuxProfile) {
+                      setOption({ sakuraMuxProfile: '', sakuraMuxKey: '' })
+                    }
+                    if (nextProtocol !== 'http' && nextProtocol !== 'https' && options.forceHttps) {
+                      setOption({ forceHttps: false })
+                    }
+                  }}>
+                    {protocols.map((option) => (
+                      <option key={option} value={option} disabled={option.startsWith('http') && domains.length === 0}>
+                        {option.toUpperCase()}{option.startsWith('http') && domains.length === 0 ? '（需添加域名）' : ''}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
               <Field
                 label="节点来源"
                 hint={portFollows
@@ -695,7 +707,7 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
               ) : null}
               </section>
 
-              <section className={classes.section}>
+              <section className={classes.section} hidden={wizardStep === 0}>
                 <div className={classes.sectionHeader}>
                   <span className={classes.sectionTitle}>高级选项</span>
                   <span className={classes.sectionDivider} />
@@ -915,8 +927,8 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
                   )}
                 </div>
               </section>
-              <Field label="备注"><Input name="description" defaultValue={tunnel?.description} maxLength={500} /></Field>
-              {tunnel && web && (
+              <Field label="备注" className={wizardStep === 0 ? "tunnel-wizard-hidden" : undefined}><Input name="description" defaultValue={tunnel?.description} maxLength={500} /></Field>
+              {tunnel && web && wizardStep === 1 && (
                 <MessageBar intent="info" layout="multiline">
                   <MessageBarBody>
                     保存后将重建并启动远端隧道。更换域名时仅清理不再共用的旧自动解析记录。
@@ -926,10 +938,18 @@ export function AddTunnelDialog({ domains, providers, rules, tunnel, onClose, on
               {requestError && <MessageBar intent="error"><MessageBarBody>{requestError}</MessageBarBody></MessageBar>}
             </DialogContent>
             <DialogActions>
-              <Button type="button" disabled={submitting} onClick={onClose}>取消</Button>
-              <Button type="submit" appearance="primary" disabled={submitBlocked}>
-                {submitting ? '正在保存…' : tunnel && web ? '保存并启动' : tunnel ? '保存修改' : '保存'}
+              <Button type="button" disabled={submitting} onClick={wizardStep === 1 ? () => { setWizardStep(0); setRequestError(null) } : onClose}>
+                {wizardStep === 1 ? '返回选节点' : '取消'}
               </Button>
+              {wizardStep === 0 ? (
+                <Button type="button" appearance="primary" disabled={submitBlocked} onClick={() => { setWizardStep(1); setRequestError(null) }}>
+                  下一步：配置目标
+                </Button>
+              ) : (
+                <Button type="submit" appearance="primary" disabled={submitBlocked}>
+                  {submitting ? '正在保存…' : tunnel && web ? '保存并启动' : tunnel ? '保存修改' : '创建隧道'}
+                </Button>
+              )}
             </DialogActions>
           </DialogBody>
         </form>
